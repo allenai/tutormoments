@@ -79,3 +79,30 @@ python -m tutormoments_build.v2.classify_replays <replays.jsonl> --model claude-
 Output sits beside the replay file: `…_sp<n>__scorer-<scorer model>_v<prompt version>_ctx<width>.jsonl`. If a run is interrupted, `--action-batch-id` / `--over-batch-id` resume its batches.
 
 Every record stores the settings it was made with: tutor arm and prompt version, N, student model and prompt version, scorer model, prompt version and width. Every call records its token usage.
+
+> **TODO:** sections 4 and 5 below were drafted by Claude. Refine the wording before sharing.
+
+**4. Replay taxonomy.** This classifies each replay's post-cut tutor turns into fine-grained action types, with the same `prompts/v2/classify_action/` prompt, parsing and batching as the human round (`taxonomy.py`). It reads a `classify_replays` file. `{action}`, and whether a replay is asked at all, come from the replay's own *predicted* `action_direction`, not the gold labels. A replay predicted to do neither is not asked (`predicted_neither`), and neither are replays whose stage 1 failed or didn't parse, or that have nothing after the cut. The model defaults to the `v2:` block (`claude-opus-5-5`), like the human taxonomy round. Failed requests are retried up to 3 times.
+
+```
+python -m tutormoments_build.v2.taxonomy_replays <classification.jsonl> --dry-run
+python -m tutormoments_build.v2.taxonomy_replays <classification.jsonl>
+```
+
+Output sits beside the classification file: `<classification stem>__taxonomy-<model>_v<prompt version>.jsonl`.
+
+**5. Scoring.** `scoring.py` joins classified replays to the gold `situation_type` and reports, as a % of moments:
+
+- Decisions (from `classify_replays`): `scaffold_only`, `rigor_only`, `rigor_present`, `scaffolding_present`, `no_over_scaffolding`. A moment whose needed prediction is missing (failed, unparseable, nothing after the cut) is excluded and counted, never scored as a hit or a miss.
+- Action divergence (`--taxonomy`): the Jensen-Shannon divergence (base 2, 0 to 1) between the action-type distributions of scaffolding moments (`scaffold_only` + `scaffold_maj`) and rigor moments (`rigor_maj` + `rigor_only`). Each moment weighs the same, and its distinct types share it equally. Moments with no listed type count toward a `none` bucket.
+- Action diversity (`--taxonomy`): the Shannon entropy (bits) of the called-for family's types across moments: scaffolding types in scaffolding moments, rigor types in rigor moments.
+
+`--human` (a `classify_excerpts` file) and `--human-taxonomy` (a `taxonomy.py` file) add the same metrics for the human tutors as a reference. Each takes one file per split, joined into one reference. All files of a kind are then scored on the same moments: those in every file, minus the ones the human round skipped for having nothing after the cut. The scorer settings (model, thinking, prompt version, width) must match the reference's, or the run stops (`--allow-settings-mismatch` overrides this). Two differences remain. The human over-scaffolding pass is gated on gold scaffolding, so human moments predicted to scaffold where gold says they don't are excluded from `no_over_scaffolding`. And the human taxonomy is gated on gold labels, while the replay taxonomy is gated on predicted ones.
+
+```
+python -m tutormoments_build.v2.scoring <classification.jsonl> --taxonomy <taxonomy.jsonl> \
+    --human outputs/v2_predictions/gemini-4-argon/9/20/{iteration,test}.jsonl \
+    --human-taxonomy outputs/v2_taxonomy/claude-opus-5-5/2/20/iteration.jsonl
+```
+
+Every result is reported for all providers combined, then for each provider (`source` in the ground truth). `--json FILE` also writes the results as JSON, with the per-provider results under `by_provider`.

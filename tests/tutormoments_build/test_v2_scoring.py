@@ -94,10 +94,12 @@ def test_main_reads_ground_truth_splits(tmp_path, capsys):
     gt = tmp_path / "gt"
     gt.mkdir()
     (gt / "iteration.jsonl").write_text(
-        json.dumps({"moment_id": "a", "situation_type": "rigor_only"}) + "\n"
+        json.dumps({"moment_id": "a", "situation_type": "rigor_only", "source": "p"})
+        + "\n"
     )
     (gt / "test.jsonl").write_text(
-        json.dumps({"moment_id": "b", "situation_type": "scaffold_only"}) + "\n"
+        json.dumps({"moment_id": "b", "situation_type": "scaffold_only", "source": "p"})
+        + "\n"
     )
     classified = tmp_path / "c.jsonl"
     classified.write_text(
@@ -256,3 +258,184 @@ def test_diversity_without_any_family_type_is_none():
     assert d["rigor"]["entropy_bits"] is None and d["rigor"]["distribution"] is None
     assert d["scaffolding"]["entropy_bits"] is None
     assert d["excluded"] == {"request failed": 1}
+
+
+# ---------------------------------------------------------------------------
+# Human reference
+# ---------------------------------------------------------------------------
+
+SETTINGS = {
+    "model": "gemini-4-argon",
+    "thinking": {"thinking_level": "high"},
+    "prompt_version": "9",
+}
+
+
+def human(moment_id, scaffolding, rigor, *, asked=False, over=None, skipped=None):
+    """A classify_excerpts record: over-scaffolding asked only where gold scaffolds."""
+    return {
+        "moment_id": moment_id,
+        **SETTINGS,
+        "context_turns": {"action_direction": "20", "over_scaffolding": "20"},
+        "skipped": skipped,
+        "action_direction": None
+        if skipped
+        else {"scaffolding": scaffolding, "rigor": rigor},
+        "over_scaffolding_asked": asked,
+        "over_scaffolding": {"over_scaffolding": over} if asked else None,
+    }
+
+
+def test_human_over_scaffolding_follows_the_replay_rule():
+    p = scoring.human_predictions
+    # Predicted no scaffolding: not over, even if the gold-gated pass said yes.
+    assert (
+        p(human("a", False, True, asked=True, over=True))["over_scaffolding"] is False
+    )
+    assert p(human("a", True, False, asked=True, over=True))["over_scaffolding"] is True
+    # Predicted scaffolding but gold says none: never asked, so unknown.
+    assert p(human("a", True, False, asked=False))["over_scaffolding"] is None
+
+
+def test_gold_neither_counts_as_none_like_predicted_neither():
+    assert scoring.moment_types(tax("r1", skipped=T.NO_GOLD_ACTION), {}) == set()
+
+
+def write(path, records):
+    path.write_text("\n".join(json.dumps(r) for r in records))
+    return str(path)
+
+
+def replay_file(tmp_path, records, **overrides):
+    for r in records:
+        r.update({**SETTINGS, "context_turns": "20", **overrides})
+    return write(tmp_path / "replay.jsonl", records)
+
+
+def ground_truth(tmp_path):
+    gt = tmp_path / "gt"
+    gt.mkdir()
+    write(
+        gt / "iteration.jsonl",
+        [
+            {"moment_id": m, "situation_type": s, "source": "p"}
+            for m, s in SITUATIONS.items()
+        ],
+    )
+    write(gt / "test.jsonl", [])
+    return str(gt)
+
+
+def test_human_reference_scores_the_same_moments(tmp_path):
+    gt = ground_truth(tmp_path)
+    ref = write(
+        tmp_path / "human.jsonl",
+        [
+            human("so1", True, False, asked=True, over=False),
+            human("ro1", False, True),
+            human("ro2", None, None, skipped=T.NO_POST_CUT),  # replays classify it
+            human("rm1", False, True),  # not replayed
+        ],
+    )
+    replays = replay_file(
+        tmp_path,
+        [
+            record("so1", False, True),
+            record("ro1", False, True),
+            record("ro2", True, False, over=True),
+        ],
+    )
+    out = tmp_path / "scores.json"
+    argv = [replays, "--human", ref, "--ground-truth", gt, "--json", str(out)]
+    assert scoring.main(argv) == 0
+    result = json.loads(out.read_text())
+    assert result["human_reference"]["decisions"] == {
+        "files": [ref],
+        "n": 2,
+        "dropped": {ref: 2, replays: 1},
+    }
+    human_scores = result["decisions"][ref]
+    assert human_scores["scaffold_only"]["rate"] == 1.0
+    assert human_scores["rigor_only"]["n"] == 1  # ro2 left out
+    assert result["decisions"][replays]["scaffold_only"]["rate"] == 0.0
+
+
+def test_human_reference_needs_matching_scorer_settings(tmp_path):
+    gt = ground_truth(tmp_path)
+    ref = write(tmp_path / "human.jsonl", [human("so1", True, False)])
+    replays = replay_file(tmp_path, [record("so1", True, False)], prompt_version="8")
+    with pytest.raises(ValueError, match="human reference"):
+        scoring.main([replays, "--human", ref, "--ground-truth", gt])
+    argv = [replays, "--human", ref, "--ground-truth", gt, "--allow-settings-mismatch"]
+    assert scoring.main(argv) == 0
+
+
+def test_file_mixing_scorer_settings_is_rejected():
+    a = human("so1", True, False)
+    b = {**human("so2", True, False), "model": "claude-opus-5-5"}
+    with pytest.raises(ValueError, match="mixes"):
+        scoring.file_settings("f", [a, b])
+
+
+def test_human_reference_joins_one_file_per_split(tmp_path):
+    gt = ground_truth(tmp_path)
+    iteration = write(
+        tmp_path / "iteration.jsonl",
+        [human("so1", True, False, asked=True, over=False)],
+    )
+    test = write(tmp_path / "test.jsonl", [human("ro1", False, True)])
+    replays = replay_file(
+        tmp_path, [record("so1", True, False, over=False), record("ro1", False, True)]
+    )
+    out = tmp_path / "scores.json"
+    argv = [
+        replays,
+        "--human",
+        iteration,
+        test,
+        "--ground-truth",
+        gt,
+        "--json",
+        str(out),
+    ]
+    assert scoring.main(argv) == 0
+    result = json.loads(out.read_text())
+    assert result["human_reference"]["decisions"]["n"] == 2
+    joined = result["decisions"][f"{iteration} + {test}"]
+    assert joined["scaffold_only"]["n"] == 1 and joined["rigor_only"]["n"] == 1
+
+    dup = write(tmp_path / "dup.jsonl", [human("so1", True, False)])
+    with pytest.raises(ValueError, match="more than one"):
+        scoring.main([replays, "--human", iteration, dup, "--ground-truth", gt])
+
+
+def test_results_are_split_by_provider_and_combined(tmp_path):
+    gt = tmp_path / "gt"
+    gt.mkdir()
+    sources = {"so1": "tutoring_provider_a", "so2": "tutoring_provider_c"}
+    write(
+        gt / "iteration.jsonl",
+        [
+            {"moment_id": m, "situation_type": "scaffold_only", "source": sources[m]}
+            for m in sources
+        ],
+    )
+    write(gt / "test.jsonl", [])
+    ref = write(
+        tmp_path / "human.jsonl",
+        [human("so1", True, False), human("so2", True, False)],
+    )
+    replays = replay_file(
+        tmp_path, [record("so1", True, False, over=False), record("so2", False, True)]
+    )
+    out = tmp_path / "scores.json"
+    argv = [replays, "--human", ref, "--ground-truth", str(gt), "--json", str(out)]
+    assert scoring.main(argv) == 0
+    result = json.loads(out.read_text())
+    assert result["decisions"][replays]["scaffold_only"]["rate"] == 0.5
+    per = result["by_provider"]["decisions"][replays]
+    assert per["tutoring_provider_a"]["scaffold_only"]["rate"] == 1.0
+    assert per["tutoring_provider_c"]["scaffold_only"]["rate"] == 0.0
+    # The human reference is scored with the human rule in every scope.
+    human_a = result["by_provider"]["decisions"][ref]["tutoring_provider_a"]
+    assert human_a["scaffold_only"]["rate"] == 1.0

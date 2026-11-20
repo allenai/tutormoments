@@ -42,9 +42,34 @@ with no type of the family (including `none`) are left out of it.
 For both, moments whose answer is unknown (a failed request or unparseable
 reply at either stage, or nothing after the cut) are left out and counted by
 reason.
+
+Every result is reported for all providers combined, then for each tutoring
+provider on its own (`source` in the ground truth). JSON: the combined results
+under `decisions` / `action_divergence` / `action_diversity`, the per-provider
+ones under `by_provider`.
+
+Human reference (`--human`, `--human-taxonomy`): the same metrics on the human
+tutors, from `classify_excerpts.py` and `taxonomy.py` output, so a replay's
+numbers can be read beside what the human tutor did at the same moments,
+measured by the same scorer. When a reference is given:
+
+- Every file of that kind is scored on the same moments: those in all of them,
+  minus the moments the human round skipped for having nothing after the cut.
+  How many each file lost is reported.
+- The scorer settings (model, thinking, prompt version, excerpt width) must
+  match between the reference and every replay file, or the run stops
+  (`--allow-settings-mismatch` to override).
+- Over-scaffolding follows the replay rule: predicted no scaffolding counts as
+  not over-scaffolding. The human round gates the question on *gold*
+  scaffolding, so a human moment predicted to scaffold where gold says it
+  doesn't was never asked, and is excluded from `no_over_scaffolding`.
+- The human taxonomy is gated on the gold labels (`taxonomy.py`), the replay
+  taxonomy on the replay's predicted labels. Gold neither counts as `none`,
+  as predicted neither does for a replay.
 """
 
 import argparse
+import functools
 import json
 import math
 import sys
@@ -110,6 +135,26 @@ def load_situations(ground_truth_dir: str = excerpts.DEFAULT_GROUND_TRUTH_DIR):
     return out
 
 
+def load_sources(ground_truth_dir: str = excerpts.DEFAULT_GROUND_TRUTH_DIR):
+    """`{moment_id: source}` (the tutoring provider) over every ground-truth split."""
+    out = {}
+    for records in excerpts.load_ground_truth(ground_truth_dir).values():
+        for record in records:
+            out[record["moment_id"]] = record["source"]
+    return out
+
+
+def by_source(records: list[dict], sources: dict[str, str]) -> dict[str, list[dict]]:
+    """`{source: records}`, sources sorted; a moment missing from the ground truth raises."""
+    out: dict[str, list[dict]] = {}
+    for record in records:
+        moment_id = record["moment_id"]
+        if moment_id not in sources:
+            raise KeyError(f"{moment_id} is not in the ground truth")
+        out.setdefault(sources[moment_id], []).append(record)
+    return dict(sorted(out.items()))
+
+
 def predictions(record: dict) -> dict:
     """The replay's predicted scaffolding / rigor / over-scaffolding (None = unknown)."""
     action = record.get("action_direction") or {}
@@ -119,6 +164,25 @@ def predictions(record: dict) -> dict:
     if routing.get("reason") == classify_replays.NOT_ROUTED_NO_SCAFFOLDING:
         over = False
     elif routing.get("routed"):
+        over = (record.get("over_scaffolding") or {}).get("over_scaffolding")
+    else:
+        over = None
+    return {"scaffolding": scaffolding, "rigor": rigor, "over_scaffolding": over}
+
+
+def human_predictions(record: dict) -> dict:
+    """`predictions` for a `classify_excerpts.py` record, under the replay rule.
+
+    Predicted no scaffolding is not over-scaffolding, whatever the (gold-gated)
+    over-scaffolding pass said. Predicted scaffolding that was never asked
+    (gold says no scaffolding) is unknown.
+    """
+    action = record.get("action_direction") or {}
+    scaffolding = action.get("scaffolding")
+    rigor = action.get("rigor")
+    if scaffolding is False:
+        over = False
+    elif scaffolding and record.get("over_scaffolding_asked"):
         over = (record.get("over_scaffolding") or {}).get("over_scaffolding")
     else:
         over = None
@@ -143,12 +207,15 @@ def gold_situation(record: dict, situations: dict[str, str]) -> str:
     return gold
 
 
-def score(records: list[dict], situations: dict[str, str]) -> dict:
+def score(records: list[dict], situations: dict[str, str], predict=predictions) -> dict:
     """Every metric for one classification file.
+
+    `predict` reads a record's predictions: `predictions` for replays,
+    `human_predictions` for the human round.
 
     Returns `{metric: {hits, n, excluded, rate}}`; `rate` is None when `n` is 0.
     """
-    joined = [(gold_situation(r, situations), predictions(r)) for r in records]
+    joined = [(gold_situation(r, situations), predict(r)) for r in records]
 
     out = {}
     for metric in METRICS:
@@ -188,12 +255,13 @@ NONE = "none"
 def moment_types(record: dict, categories: dict[str, str]) -> set[str] | str:
     """The moment's distinct listed types, or the reason it is left out.
 
-    Labels the prompt doesn't list are dropped. Predicted neither (taxonomy not
-    asked) is an empty set, like an empty list.
+    Labels the prompt doesn't list are dropped. Predicted neither (a replay) or
+    gold neither (the human round) -- taxonomy not asked -- is an empty set,
+    like an empty list.
     """
     taxonomy = record.get("taxonomy")
     if not record.get("asked") or taxonomy is None:
-        if record.get("skipped") == PREDICTED_NEITHER:
+        if record.get("skipped") in (PREDICTED_NEITHER, T.NO_GOLD_ACTION):
             return set()
         return f"not asked: {record.get('skipped')}"
     if taxonomy.get("error") and not taxonomy.get("raw"):
@@ -290,12 +358,118 @@ def action_diversity(records: list[dict], situations: dict[str, str]) -> dict:
     return out
 
 
-def divergence_report(divergence_by_file: dict[str, dict]) -> str:
+# ===========================================================================
+# Human reference: same moments, same scorer
+# ===========================================================================
+
+
+def scorer_settings(record: dict) -> dict:
+    """The scorer settings a record was classified under."""
+    width = record["context_turns"]
+    if isinstance(width, dict):  # classify_excerpts: one width per pass
+        width = width["action_direction"]
+    return {
+        "model": record["model"],
+        "thinking": record["thinking"],
+        "prompt_version": record["prompt_version"],
+        "context_turns": width,
+    }
+
+
+def file_settings(path: str, records: list[dict]) -> dict:
+    """The one scorer setting a file was classified under; raises on a mix."""
+    found = {json.dumps(scorer_settings(r), sort_keys=True) for r in records}
+    if len(found) != 1:
+        raise ValueError(f"{path} mixes scorer settings: {sorted(found)}")
+    return json.loads(found.pop())
+
+
+def check_settings(reference: str, files: dict[str, list[dict]]) -> None:
+    """Raises unless every file matches the reference's scorer settings."""
+    want = file_settings(reference, files[reference])
+    for path, records in files.items():
+        got = file_settings(path, records)
+        if got != want:
+            raise ValueError(
+                f"{path} was scored with {got}, the human reference "
+                f"{reference} with {want}"
+            )
+
+
+def align(reference: str, files: dict[str, list[dict]]):
+    """Restrict every file to the same moments.
+
+    The moments in all files, minus those the human reference skipped for
+    having nothing after the cut (replays classify those). Returns
+    `(files restricted, {n, dropped: {path: moments}})`.
+    """
+    shared = set.intersection(*({r["moment_id"] for r in rs} for rs in files.values()))
+    shared -= {
+        r["moment_id"] for r in files[reference] if r.get("skipped") == T.NO_POST_CUT
+    }
+    restricted = {
+        p: [r for r in rs if r["moment_id"] in shared] for p, rs in files.items()
+    }
+    dropped = {p: len(files[p]) - len(restricted[p]) for p in files}
+    return restricted, {"n": len(shared), "dropped": dropped}
+
+
+def alignment_report(kind: str, reference: str, alignment: dict) -> str:
+    lines = [f"{kind}: human reference {reference}"]
+    lines.append(f"  scored on {alignment['n']} shared moments")
+    for path, n in alignment["dropped"].items():
+        if n:
+            lines.append(f"    dropped from {path}: {n}")
+    return "\n".join(lines)
+
+
+def merge(paths: list[str], files: dict[str, list[dict]]) -> list[dict]:
+    """The human reference files (one per split) as one list; pops them from `files`.
+
+    Raises if a moment appears in more than one file.
+    """
+    merged: dict[str, dict] = {}
+    for path in paths:
+        for record in files.pop(path):
+            if record["moment_id"] in merged:
+                raise ValueError(
+                    f"{record['moment_id']} is in more than one --human file"
+                )
+            merged[record["moment_id"]] = record
+    return list(merged.values())
+
+
+def scopes(out: dict):
+    """`(scope name, {metric kind: {file: result}})`: all providers, then each one."""
+    kinds = ("decisions", "action_divergence", "action_diversity")
+    yield "all providers", {k: out[k] for k in kinds}
+    providers = sorted(
+        {p for k in kinds for per in out["by_provider"][k].values() for p in per}
+    )
+    for provider in providers:
+        yield (
+            provider,
+            {
+                k: {
+                    path: per[provider]
+                    for path, per in out["by_provider"][k].items()
+                    if provider in per
+                }
+                for k in kinds
+            },
+        )
+
+
+def label(path: str, reference: str | None) -> str:
+    return f"{path}  (human reference)" if path == reference else path
+
+
+def divergence_report(divergence_by_file: dict[str, dict], reference=None) -> str:
     lines = []
     for path, d in divergence_by_file.items():
         jsd = "n/a" if d["jsd"] is None else f"{d['jsd']:.4f}"
         n = d["n"]
-        lines.append(path)
+        lines.append(label(path, reference))
         lines.append(
             f"  action JSD (scaffolding vs rigor)  {jsd}  "
             f"(n = {n['scaffolding']} / {n['rigor']} moments)"
@@ -305,10 +479,10 @@ def divergence_report(divergence_by_file: dict[str, dict]) -> str:
     return "\n".join(lines)
 
 
-def diversity_report(diversity_by_file: dict[str, dict]) -> str:
+def diversity_report(diversity_by_file: dict[str, dict], reference=None) -> str:
     lines = []
     for path, d in diversity_by_file.items():
-        lines.append(path)
+        lines.append(label(path, reference))
         for group in SITUATION_GROUPS:
             g = d[group]
             h = g["entropy_bits"]
@@ -319,10 +493,10 @@ def diversity_report(diversity_by_file: dict[str, dict]) -> str:
     return "\n".join(lines)
 
 
-def report(scores_by_file: dict[str, dict]) -> str:
+def report(scores_by_file: dict[str, dict], reference=None) -> str:
     lines = []
     for path, scores in scores_by_file.items():
-        lines.append(path)
+        lines.append(label(path, reference))
         for name, s in scores.items():
             rate = "  n/a" if s["rate"] is None else f"{100 * s['rate']:5.1f}%"
             excluded = f"  ({s['excluded']} excluded)" if s["excluded"] else ""
@@ -350,6 +524,27 @@ def build_parser() -> argparse.ArgumentParser:
         help="taxonomy_replays.py output file(s), for the action divergence",
     )
     parser.add_argument(
+        "--human",
+        nargs="+",
+        default=[],
+        metavar="CLASSIFIED.jsonl",
+        help="classify_excerpts.py output (one file per split): human reference "
+        "for the decision metrics",
+    )
+    parser.add_argument(
+        "--human-taxonomy",
+        nargs="+",
+        default=[],
+        metavar="TAXONOMY.jsonl",
+        help="taxonomy.py output (one file per split): human reference for "
+        "divergence and diversity",
+    )
+    parser.add_argument(
+        "--allow-settings-mismatch",
+        action="store_true",
+        help="Score even if a replay file's scorer settings differ from the reference's",
+    )
+    parser.add_argument(
         "--ground-truth", default=excerpts.DEFAULT_GROUND_TRUTH_DIR, metavar="DIR"
     )
     parser.add_argument(
@@ -361,30 +556,72 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
-    if not args.classifications and not args.taxonomy:
+    if not (args.classifications or args.taxonomy or args.human or args.human_taxonomy):
         parser.error("give classification file(s), --taxonomy file(s), or both")
     situations = load_situations(args.ground_truth)
+    sources = load_sources(args.ground_truth)
     out: dict[str, dict] = {
         "decisions": {},
         "action_divergence": {},
         "action_diversity": {},
+        "human_reference": {},
+        # {metric kind: {file: {provider: result}}}; the keys above are all providers.
+        "by_provider": {
+            "decisions": {},
+            "action_divergence": {},
+            "action_diversity": {},
+        },
     }
-    for key, paths, run in (
-        ("decisions", args.classifications, score),
-        ("action_divergence", args.taxonomy, action_divergence),
-        ("action_diversity", args.taxonomy, action_diversity),
+    references = {}
+    for kind, paths, human_paths, runs in (
+        ("decisions", args.classifications, args.human, (("decisions", score),)),
+        (
+            "taxonomy",
+            args.taxonomy,
+            args.human_taxonomy,
+            (
+                ("action_divergence", action_divergence),
+                ("action_diversity", action_diversity),
+            ),
+        ),
     ):
-        for path in paths:
+        files: dict[str, list[dict]] = {}
+        for path in human_paths + list(paths):
             records = list(jsonl_runs.load_by_id(path).values())
             if not records:
                 print(f"no records in {path}", file=sys.stderr)
                 return 1
-            out[key][path] = run(records, situations)
-    if out["decisions"]:
-        print(report(out["decisions"]))
-    if out["action_divergence"]:
-        print(divergence_report(out["action_divergence"]))
-        print(diversity_report(out["action_diversity"]))
+            files[path] = records
+        reference = None
+        if human_paths:
+            # One reference from every split's file, keyed by the joined paths.
+            reference = " + ".join(human_paths)
+            merged = merge(human_paths, files)
+            files = {reference: merged, **files}
+            references[kind] = reference
+            if not args.allow_settings_mismatch:
+                check_settings(reference, files)
+            files, alignment = align(reference, files)
+            out["human_reference"][kind] = {"files": human_paths, **alignment}
+            print(alignment_report(kind, reference, alignment))
+        for key, run in runs:
+            for path, records in files.items():
+                scorer = run
+                if path == reference and run is score:
+                    scorer = functools.partial(score, predict=human_predictions)
+                out[key][path] = scorer(records, situations)
+                out["by_provider"][key][path] = {
+                    source: scorer(subset, situations)
+                    for source, subset in by_source(records, sources).items()
+                }
+    for scope, results in scopes(out):
+        print(f"===== {scope} =====")
+        if results["decisions"]:
+            print(report(results["decisions"], references.get("decisions")))
+        if results["action_divergence"]:
+            reference = references.get("taxonomy")
+            print(divergence_report(results["action_divergence"], reference))
+            print(diversity_report(results["action_diversity"], reference))
     if args.json_out:
         with open(args.json_out, "w", encoding="utf-8") as fh:
             json.dump(out, fh, indent=2)
