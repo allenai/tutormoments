@@ -3,6 +3,7 @@
 import pytest
 
 from tutormoments_build.resources import resource_path
+from tutormoments_build.v2 import classify_excerpts as C
 from tutormoments_build.v2 import taxonomy as T
 from tutormoments_build.v2.classify_excerpts import V2Spec
 
@@ -146,7 +147,7 @@ def test_classify_writes_every_moment_and_records_provenance(monkeypatch, prompt
             "usage": {"input_tokens": 5, "output_tokens": 2, "total_tokens": 7},
         }
     }
-    monkeypatch.setattr(T, "run_entries", lambda entries, cfg, **kw: raw)
+    monkeypatch.setattr(C, "run_entries", lambda entries, cfg, **kw: raw)
     out, counts = T.classify(excerpts, CFG, prompt)
     a, b = out["iteration"]
 
@@ -161,6 +162,49 @@ def test_classify_writes_every_moment_and_records_provenance(monkeypatch, prompt
     assert not b["asked"] and b["skipped"] == T.NO_GOLD_ACTION
     assert b["taxonomy"] is None and b["action"] is None
     assert counts["unparsed"] == 0
+
+
+def test_unparseable_replies_are_retried(monkeypatch, prompt):
+    excerpts = {"iteration": [_excerpt("a", scaffolding=True, rigor=False)]}
+    usage = {"input_tokens": 5, "output_tokens": 2, "total_tokens": 7}
+    replies = iter(
+        [
+            {"taxonomy__a": {"text": "not json", "usage": usage}},
+            {"taxonomy__a": {"text": '[{"category": "hint"}]', "usage": usage}},
+        ]
+    )
+    sent = []
+
+    def run_entries(entries, cfg, **kw):
+        sent.append(kw.get("display_name"))
+        return next(replies)
+
+    monkeypatch.setattr(C, "run_entries", run_entries)
+    out, counts = T.classify(excerpts, CFG, prompt)
+    (a,) = out["iteration"]
+    assert sent == ["v2_taxonomy", "v2_taxonomy_retry1"]
+    assert a["attempts"] == 2
+    assert a["taxonomy"]["actions"][0]["category"] == "hint"
+    assert a["usage"]["total_tokens"] == 14  # both attempts counted
+    assert counts["unparsed"] == 0
+
+
+def test_commentary_with_brackets_after_the_array_still_parses():
+    # Real failure: prose after the array quotes transcript text like "give[s]".
+    text = (
+        '[{"evidence": "61", "category": "hint"}]\n```\n\n'
+        '- The tutor asks how many [unclear] are here; it "give[s] one".'
+    )
+    fields, err = T.parse_actions(text, CATS)
+    assert not err
+    assert [a["category"] for a in fields["actions"]] == ["hint"]
+
+
+def test_needs_retry():
+    assert T.needs_retry(None)
+    assert T.needs_retry({"error": "overloaded"})
+    assert T.needs_retry({"text": "garbled"})
+    assert not T.needs_retry({"text": "[]"})
 
 
 def test_prediction_dir_flattens_vendor_prefix():

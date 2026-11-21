@@ -14,7 +14,6 @@ from collections import Counter
 
 from tutormoments.logging_setup import logging_args_parent, setup_logging
 from tutormoments.models import infer_provider
-from tutormoments.usage import add_usage
 from tutormoments_build.v2 import classify_excerpts as C
 from tutormoments_build.v2 import jsonl_runs, replay_config
 
@@ -27,9 +26,10 @@ NOT_ROUTED_UNPARSEABLE = "not routed: action_direction unparseable"
 NOT_ROUTED_NO_SCAFFOLDING = "not routed: predicted no scaffolding"
 NOT_ROUTED_FAILED = "not routed: action_direction request failed"
 
-# Failed requests are resent at most this many times. A reply that arrived
-# but doesn't parse is kept; resending it would re-roll the answer.
-MAX_RETRIES = 3
+# Retrying lives with the human round so both rounds resend on the same rule.
+MAX_RETRIES = C.MAX_RETRIES
+failed = C.failed
+run_with_retries = C.run_with_retries
 
 
 # ===========================================================================
@@ -204,61 +204,6 @@ def write_records(path: str, records: list[dict]) -> None:
 # ===========================================================================
 
 
-def failed(result: dict | None) -> bool:
-    """Whether a batch result is a failed request (an error, or no result)."""
-    return result is None or bool(result.get("error"))
-
-
-def run_with_retries(
-    entries: list[dict],
-    cfg: C.V2Spec,
-    *,
-    batch_id: str | None,
-    display_name: str,
-    max_retries: int = MAX_RETRIES,
-) -> tuple[dict, dict[str, int]]:
-    """Run one batch, resending failed requests up to `max_retries` times.
-
-    Each retry is a new batch of just the failures. Token usage is added up over
-    every attempt. Returns (results by key, attempts by key).
-    """
-    results = dict(
-        C.run_entries(entries, cfg, batch_id=batch_id, display_name=display_name)
-    )
-    attempts = {entry["key"]: 1 for entry in entries}
-    for retry in range(1, max_retries + 1):
-        todo = [e for e in entries if failed(results.get(e["key"]))]
-        if not todo:
-            break
-        logger.warning(
-            "%s: resubmitting %d failed request(s) (retry %d of %d)",
-            display_name,
-            len(todo),
-            retry,
-            max_retries,
-        )
-        again = C.run_entries(todo, cfg, display_name=f"{display_name}_retry{retry}")
-        for entry in todo:
-            key = entry["key"]
-            attempts[key] += 1
-            new = again.get(key)
-            if new is None:
-                continue
-            usage: dict = {}
-            for result in (results.get(key), new):
-                add_usage(usage, (result or {}).get("usage") or {})
-            results[key] = {**new, "usage": usage}
-    still = sum(failed(results.get(e["key"])) for e in entries)
-    if still:
-        logger.warning(
-            "%s: %d request(s) still failed after %d retries",
-            display_name,
-            still,
-            max_retries,
-        )
-    return results, attempts
-
-
 def classify(
     replays: list[dict],
     cfg: C.V2Spec,
@@ -277,6 +222,7 @@ def classify(
             cfg,
             batch_id=action_batch_id,
             display_name="v2_classify_replays_action",
+            retry_if=C.classification_needs_retry,
         )
         if entries
         else ({}, {})
@@ -299,6 +245,7 @@ def classify(
             cfg,
             batch_id=over_batch_id,
             display_name="v2_classify_replays_over_scaffolding",
+            retry_if=C.classification_needs_retry,
         )
         if over_entries
         else ({}, {})

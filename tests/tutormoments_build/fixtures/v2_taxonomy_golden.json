@@ -1,7 +1,7 @@
 {
  "hashes": {
-  "1": "4f77e75d1c874379509e5f6d6ebbb7e6a91227329129b7925ecc4b05de176656",
-  "2": "6b58963de1670d38202405d748e7d31270fdfad1435cad2679a7201243d4b57f"
+  "1": "970c4fa7457b70ff71680aba5fdc402c19b9dbadd90b6c4d53198c148fab2734",
+  "2": "c4c9510044b7808ed7243c24fec9885e91fae9684507d07aada08cfa37c5bda3"
  },
  "latest": {
   "20": {
@@ -94,6 +94,7 @@
      {
       "action": "scaffold",
       "asked": true,
+      "attempts": 0,
       "context_turns": "20",
       "conversation_id": "c-aaa",
       "labels": {
@@ -152,6 +153,7 @@
      {
       "action": "push for rigor",
       "asked": true,
+      "attempts": 0,
       "context_turns": "20",
       "conversation_id": "c-bbb",
       "labels": {
@@ -193,6 +195,7 @@
      {
       "action": "scaffold and push for rigor",
       "asked": true,
+      "attempts": 0,
       "context_turns": "20",
       "conversation_id": "c-ccc",
       "labels": {
@@ -238,6 +241,7 @@
      {
       "action": null,
       "asked": false,
+      "attempts": 0,
       "context_turns": "20",
       "conversation_id": "c-fff",
       "labels": {
@@ -274,6 +278,7 @@
      {
       "action": null,
       "asked": false,
+      "attempts": 0,
       "context_turns": "20",
       "conversation_id": "c-ddd",
       "labels": {
@@ -308,6 +313,7 @@
      {
       "action": "push for rigor",
       "asked": true,
+      "attempts": 0,
       "context_turns": "20",
       "conversation_id": "c-eee",
       "labels": {
@@ -450,6 +456,7 @@
      {
       "action": "scaffold",
       "asked": true,
+      "attempts": 0,
       "context_turns": "full",
       "conversation_id": "c-aaa",
       "labels": {
@@ -508,6 +515,7 @@
      {
       "action": "push for rigor",
       "asked": true,
+      "attempts": 0,
       "context_turns": "full",
       "conversation_id": "c-bbb",
       "labels": {
@@ -549,6 +557,7 @@
      {
       "action": "scaffold and push for rigor",
       "asked": true,
+      "attempts": 0,
       "context_turns": "full",
       "conversation_id": "c-ccc",
       "labels": {
@@ -594,6 +603,7 @@
      {
       "action": null,
       "asked": false,
+      "attempts": 0,
       "context_turns": "full",
       "conversation_id": "c-fff",
       "labels": {
@@ -630,6 +640,7 @@
      {
       "action": null,
       "asked": false,
+      "attempts": 0,
       "context_turns": "full",
       "conversation_id": "c-ddd",
       "labels": {
@@ -664,6 +675,7 @@
      {
       "action": "push for rigor",
       "asked": true,
+      "attempts": 0,
       "context_turns": "full",
       "conversation_id": "c-eee",
       "labels": {

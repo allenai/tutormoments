@@ -69,12 +69,17 @@ STAGE2 = {
 
 @pytest.fixture
 def batches(monkeypatch):
-    """Serve STAGE1 then STAGE2, recording what each batch was sent."""
+    """Serve STAGE1 and STAGE2 by key, recording each first-attempt batch.
+
+    Retry batches (STAGE1's garbled reply is resent) are served but not recorded.
+    """
     sent = []
 
     def run_entries(entries, cfg, batch_id=None, display_name=""):
-        sent.append({e["key"]: e for e in entries})
-        return STAGE1 if len(sent) % 2 == 1 else STAGE2
+        if "_retry" not in display_name:
+            sent.append({e["key"]: e for e in entries})
+        served = {**STAGE1, **STAGE2}
+        return {e["key"]: served[e["key"]] for e in entries if e["key"] in served}
 
     monkeypatch.setattr(C, "run_entries", run_entries)
     return sent
@@ -281,11 +286,26 @@ def test_retries_stop_after_three_and_the_failure_is_recorded(monkeypatch):
     assert "still failed after 3 retries: 1" in CR.report(records, counts)
 
 
-def test_an_unparseable_response_is_not_resubmitted(batches):
-    records, _ = CR.classify(REPLAYS, CFG, PROMPTS, "r.jsonl")
-    assert len(batches) == 2  # stage 1 and stage 2, no retry batch
-    bad = next(r for r in records if r["moment_id"] == "bad1")
-    assert bad["attempts"]["action_direction"] == 1
+def test_an_unparseable_response_is_resubmitted(monkeypatch):
+    sent = _serve(
+        monkeypatch,
+        {"action__x": {"text": "garbled"}},
+        {"action__x": _action("yes", "no")},
+        {"overscaffold__x": {"text": "garbled"}},
+        {"overscaffold__x": {"text": '{"over-scaffolding": "yes"}'}},
+    )
+    records, counts = CR.classify([_replay("x")], CFG, PROMPTS, "r.jsonl")
+    assert [name for name, _ in sent] == [
+        "v2_classify_replays_action",
+        "v2_classify_replays_action_retry1",
+        "v2_classify_replays_over_scaffolding",
+        "v2_classify_replays_over_scaffolding_retry1",
+    ]
+    record = records[0]
+    assert record["action_direction"]["scaffolding"] is True
+    assert record["over_scaffolding"]["over_scaffolding"] is True
+    assert record["attempts"] == {"action_direction": 2, "over_scaffolding": 2}
+    assert not counts["action_direction_unparsed"]
 
 
 def test_stage_two_failures_are_retried_too(monkeypatch):

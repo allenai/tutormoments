@@ -77,7 +77,7 @@ from tutormoments_build.v2.classify_excerpts import (
     load_excerpts,
     phase_config,
     pick_moment,
-    run_entries,
+    run_with_retries,
     write_split,
 )
 
@@ -279,13 +279,22 @@ def _loads_list(text: str) -> list | None:
     if not text:
         return None
     candidates = [text]
+    # The first complete JSON value at the first bracket, ignoring what follows
+    # (commentary after the array can hold brackets of its own).
+    for opener in ("[", "{"):
+        start = text.find(opener)
+        if start != -1:
+            try:
+                candidates.append(json.JSONDecoder().raw_decode(text[start:])[0])
+            except json.JSONDecodeError:
+                pass
     for pattern in (r"\[.*\]", r"\{.*\}"):
         match = re.search(pattern, text, re.DOTALL)
         if match:
             candidates.append(match.group(0))
     for candidate in candidates:
         try:
-            parsed = json.loads(candidate)
+            parsed = json.loads(candidate) if isinstance(candidate, str) else candidate
         except (json.JSONDecodeError, TypeError):
             continue
         if isinstance(parsed, list):
@@ -332,6 +341,13 @@ def parse_actions(text: str, categories: dict[str, str]) -> tuple[dict, bool]:
     return {"actions": actions, "unknown_categories": unknown}, False
 
 
+def needs_retry(result: dict | None) -> bool:
+    """Resend a taxonomy request that failed or whose reply doesn't parse."""
+    if result is None or result.get("error"):
+        return True
+    return parse_actions(result.get("text", ""), {})[1]
+
+
 # ===========================================================================
 # Assembly
 # ===========================================================================
@@ -358,6 +374,7 @@ def build_record(
     prompt: ActionPrompt,
     categories: dict[str, str],
     width: str = EXCERPT_WIDTH,
+    attempts: dict | None = None,
 ) -> dict:
     """One prediction record. Unasked moments get ``taxonomy`` None and a reason."""
     moment_id = excerpt_record["moment_id"]
@@ -387,6 +404,8 @@ def build_record(
         "post_cut_dialogue_rows": excerpt_record.get("post_cut_dialogue_rows"),
         "asked": reason is None,
         "skipped": reason,
+        # Requests sent, retries included (failed or unparseable replies).
+        "attempts": (attempts or {}).get(f"{ENTRY_PREFIX}__{moment_id}", 0),
         "taxonomy": taxonomy,
         "labels": excerpt_record.get("labels"),
         "usage": (taxonomy or {}).get("usage", dict(ZERO_USAGE)),
@@ -406,16 +425,22 @@ def classify(
     flat = [record for records in excerpts.values() for record in records]
     entries, counts = build_entries(flat, prompt.template, width)
 
-    raw_entries = (
-        run_entries(entries, cfg, batch_id=batch_id, display_name="v2_taxonomy")
+    raw_entries, attempts = (
+        run_with_retries(
+            entries,
+            cfg,
+            batch_id=batch_id,
+            display_name="v2_taxonomy",
+            retry_if=lambda _key, result: needs_retry(result),
+        )
         if entries
-        else {}
+        else ({}, {})
     )
 
     out: dict[str, list[dict]] = {}
     for stem, records in excerpts.items():
         built = [
-            build_record(record, raw_entries, cfg, prompt, categories, width)
+            build_record(record, raw_entries, cfg, prompt, categories, width, attempts)
             for record in records
         ]
         for record in built:

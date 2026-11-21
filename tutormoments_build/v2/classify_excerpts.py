@@ -74,6 +74,7 @@ from tutormoments.models import (
     infer_provider,
     resolve_thinking,
 )
+from tutormoments.usage import add_usage
 from tutormoments_build.resources import resource_path, resource_text
 from tutormoments_build.v2 import excerpts
 
@@ -878,6 +879,79 @@ def run_entries(
 # ===========================================================================
 
 
+# Failed requests, and replies that don't parse, are resent at most this many
+# times, each retry a new batch of just those.
+MAX_RETRIES = 3
+
+
+def failed(result: dict | None) -> bool:
+    """Whether a batch result is a failed request (an error, or no result)."""
+    return result is None or bool(result.get("error"))
+
+
+def classification_needs_retry(key: str, result: dict | None) -> bool:
+    """Resend a classification request that failed or whose reply doesn't parse."""
+    if failed(result):
+        return True
+    if key.startswith(f"{ACTION_PREFIX}__"):
+        parse = parse_action_direction
+    else:
+        parse = parse_over_scaffolding
+    return parse(result.get("text", ""))[1]
+
+
+def run_with_retries(
+    entries: list[dict],
+    cfg: V2Spec,
+    *,
+    batch_id: str | None,
+    display_name: str,
+    max_retries: int = MAX_RETRIES,
+    retry_if=lambda key, result: failed(result),
+) -> tuple[dict, dict[str, int]]:
+    """Run one batch, resending requests up to `max_retries` times.
+
+    `retry_if(key, result)` picks what is resent; by default only failed
+    requests. Each retry is a new batch of just those. Token usage is added up
+    over every attempt. Returns (results by key, attempts by key).
+    """
+    results = dict(
+        run_entries(entries, cfg, batch_id=batch_id, display_name=display_name)
+    )
+    attempts = {entry["key"]: 1 for entry in entries}
+    for retry in range(1, max_retries + 1):
+        todo = [e for e in entries if retry_if(e["key"], results.get(e["key"]))]
+        if not todo:
+            break
+        logger.warning(
+            "%s: resubmitting %d request(s) (retry %d of %d)",
+            display_name,
+            len(todo),
+            retry,
+            max_retries,
+        )
+        again = run_entries(todo, cfg, display_name=f"{display_name}_retry{retry}")
+        for entry in todo:
+            key = entry["key"]
+            attempts[key] += 1
+            new = again.get(key)
+            if new is None:
+                continue
+            usage: dict = {}
+            for result in (results.get(key), new):
+                add_usage(usage, (result or {}).get("usage") or {})
+            results[key] = {**new, "usage": usage}
+    still = sum(retry_if(e["key"], results.get(e["key"])) for e in entries)
+    if still:
+        logger.warning(
+            "%s: %d request(s) still unresolved after %d retries",
+            display_name,
+            still,
+            max_retries,
+        )
+    return results, attempts
+
+
 def _sum_usage(*usages: dict) -> dict:
     """Sum input/output/total tokens across usage dicts."""
     out = dict(ZERO_USAGE)
@@ -1027,7 +1101,17 @@ def classify(
     flat = [record for records in excerpts.values() for record in records]
     entries, counts = build_entries(flat, prompts, passes, width)
 
-    raw_entries = run_entries(entries, cfg, batch_id=batch_id) if entries else {}
+    raw_entries, attempts = (
+        run_with_retries(
+            entries,
+            cfg,
+            batch_id=batch_id,
+            display_name="v2_classify_excerpts",
+            retry_if=classification_needs_retry,
+        )
+        if entries
+        else ({}, {})
+    )
 
     out: dict[str, list[dict]] = {}
     for stem, records in excerpts.items():
@@ -1035,6 +1119,15 @@ def classify(
             build_record(record, raw_entries, cfg, prompts, passes, width)
             for record in records
         ]
+        for record in built:
+            record["attempts"] = {
+                "action_direction": attempts.get(
+                    f"{ACTION_PREFIX}__{record['moment_id']}", 0
+                ),
+                "over_scaffolding": attempts.get(
+                    f"{OVER_SCAFFOLDING_PREFIX}__{record['moment_id']}", 0
+                ),
+            }
         for record in built:
             if not record["classified"]:
                 continue

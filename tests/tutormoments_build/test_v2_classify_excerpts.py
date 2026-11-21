@@ -571,7 +571,7 @@ def test_missing_batch_result_degrades_to_a_parse_error():
 
 
 def test_classify_splits_results_back_apart(monkeypatch):
-    monkeypatch.setattr(C, "run_entries", lambda entries, cfg, batch_id=None: RAW)
+    monkeypatch.setattr(C, "run_entries", lambda entries, cfg, batch_id=None, **kw: RAW)
 
     out, counts = C.classify(
         {"iteration": [SCAFFOLDED], "test": [UNSCAFFOLDED]}, CFG, PROMPTS
@@ -583,11 +583,37 @@ def test_classify_splits_results_back_apart(monkeypatch):
     assert counts["action_direction_unparsed"] == 0
 
 
+def test_unparseable_and_failed_replies_are_retried(monkeypatch):
+    first = {
+        "action__aaa": {"text": "nope", "usage": RAW["action__aaa"]["usage"]},
+        "overscaffold__aaa": {"error": "overloaded"},
+    }
+    replies = iter([first, RAW])
+    sent = []
+
+    def _run(entries, cfg, batch_id=None, display_name=None):
+        sent.append((display_name, sorted(e["key"] for e in entries)))
+        return next(replies)
+
+    monkeypatch.setattr(C, "run_entries", _run)
+    out, counts = C.classify({"iteration": [SCAFFOLDED]}, CFG, PROMPTS)
+
+    assert sent[1] == (
+        "v2_classify_excerpts_retry1",
+        ["action__aaa", "overscaffold__aaa"],
+    )
+    (record,) = out["iteration"]
+    assert record["action_direction"]["scaffolding"] is True
+    assert record["over_scaffolding"]["over_scaffolding"] is True
+    assert record["attempts"] == {"action_direction": 2, "over_scaffolding": 2}
+    assert counts["action_direction_unparsed"] == 0
+
+
 def test_classify_counts_unparsed_responses(monkeypatch):
     monkeypatch.setattr(
         C,
         "run_entries",
-        lambda entries, cfg, batch_id=None: {"action__aaa": {"text": "nope"}},
+        lambda entries, cfg, batch_id=None, **kw: {"action__aaa": {"text": "nope"}},
     )
 
     _, counts = C.classify({"iteration": [SCAFFOLDED]}, CFG, PROMPTS)
@@ -991,7 +1017,7 @@ def test_the_test_split_is_held_out_unless_asked_for_by_name(tmp_path, monkeypat
         json.dumps(dict(UNSCAFFOLDED, moment_id="ccc", split="test")) + "\n",
         encoding="utf-8",
     )
-    monkeypatch.setattr(C, "run_entries", lambda entries, cfg, batch_id=None: RAW)
+    monkeypatch.setattr(C, "run_entries", lambda entries, cfg, batch_id=None, **kw: RAW)
     out_dir = tmp_path / "out"
 
     assert C.main(["--excerpt-dir", excerpt_dir, "--out-dir", str(out_dir)]) == 0
@@ -1045,7 +1071,7 @@ def test_dry_run_makes_no_api_calls_and_writes_nothing(tmp_path, monkeypatch, ca
 def test_limit_truncates_each_split(tmp_path, monkeypatch):
     seen = {}
 
-    def _capture(entries, cfg, batch_id=None):
+    def _capture(entries, cfg, batch_id=None, **kw):
         seen["keys"] = [entry["key"] for entry in entries]
         return RAW
 
@@ -1069,7 +1095,7 @@ def test_limit_truncates_each_split(tmp_path, monkeypatch):
 
 def test_predictions_are_filed_under_the_model_that_made_them(tmp_path, monkeypatch):
     """A second model must not overwrite the first round's predictions."""
-    monkeypatch.setattr(C, "run_entries", lambda entries, cfg, batch_id=None: RAW)
+    monkeypatch.setattr(C, "run_entries", lambda entries, cfg, batch_id=None, **kw: RAW)
     out_dir = tmp_path / "out"
 
     code = C.main(
@@ -1096,7 +1122,7 @@ def test_predictions_are_filed_under_the_model_that_made_them(tmp_path, monkeypa
 
 
 def test_the_default_model_gets_its_own_directory_too(tmp_path, monkeypatch):
-    monkeypatch.setattr(C, "run_entries", lambda entries, cfg, batch_id=None: RAW)
+    monkeypatch.setattr(C, "run_entries", lambda entries, cfg, batch_id=None, **kw: RAW)
     out_dir = tmp_path / "out"
 
     C.main(
@@ -1118,7 +1144,7 @@ def test_the_default_model_gets_its_own_directory_too(tmp_path, monkeypatch):
 def test_the_chosen_model_reaches_the_batch(tmp_path, monkeypatch):
     seen = {}
 
-    def _capture(entries, cfg, batch_id=None):
+    def _capture(entries, cfg, batch_id=None, **kw):
         seen["cfg"] = cfg
         return RAW
 
@@ -1164,7 +1190,7 @@ def test_an_unknown_model_fails_on_the_dry_run(tmp_path, monkeypatch):
 
 
 def test_the_report_names_the_model_that_ran(tmp_path, monkeypatch, capsys):
-    monkeypatch.setattr(C, "run_entries", lambda entries, cfg, batch_id=None: RAW)
+    monkeypatch.setattr(C, "run_entries", lambda entries, cfg, batch_id=None, **kw: RAW)
 
     C.main(
         [
@@ -1295,7 +1321,7 @@ def test_skipped_moment_still_gets_a_record_naming_the_reason():
 
 
 def test_skipped_moments_are_not_counted_as_parse_failures(monkeypatch):
-    monkeypatch.setattr(C, "run_entries", lambda entries, cfg, batch_id=None: {})
+    monkeypatch.setattr(C, "run_entries", lambda entries, cfg, batch_id=None, **kw: {})
 
     out, counts = C.classify({"iteration": [EMPTY_POST_CUT]}, CFG, PROMPTS)
 
@@ -1304,7 +1330,7 @@ def test_skipped_moments_are_not_counted_as_parse_failures(monkeypatch):
 
 
 def test_report_names_the_skipped_moments(monkeypatch, capsys):
-    monkeypatch.setattr(C, "run_entries", lambda entries, cfg, batch_id=None: RAW)
+    monkeypatch.setattr(C, "run_entries", lambda entries, cfg, batch_id=None, **kw: RAW)
 
     out, counts = C.classify({"iteration": [SCAFFOLDED, EMPTY_POST_CUT]}, CFG, PROMPTS)
 
@@ -1312,7 +1338,7 @@ def test_report_names_the_skipped_moments(monkeypatch, capsys):
 
 
 def test_report_says_why_over_scaffolding_was_not_asked(monkeypatch, capsys):
-    monkeypatch.setattr(C, "run_entries", lambda entries, cfg, batch_id=None: RAW)
+    monkeypatch.setattr(C, "run_entries", lambda entries, cfg, batch_id=None, **kw: RAW)
 
     out, counts = C.classify(
         {"iteration": [SCAFFOLDED, UNSCAFFOLDED, OVERSCAFFOLDED]}, CFG, PROMPTS
@@ -1395,7 +1421,7 @@ def test_context_turns_fills_both_prompts_from_that_window():
 
 def test_context_turns_is_recorded_and_files_the_round_apart(tmp_path, monkeypatch):
     """A full-transcript round must not land on, or read as, the default one."""
-    monkeypatch.setattr(C, "run_entries", lambda entries, cfg, batch_id=None: RAW)
+    monkeypatch.setattr(C, "run_entries", lambda entries, cfg, batch_id=None, **kw: RAW)
     out_dir = tmp_path / "out"
     args = ["--excerpt-dir", _write_excerpts(tmp_path), "--out-dir", str(out_dir)]
 
@@ -1433,7 +1459,7 @@ def test_context_turns_is_normalised_to_the_excerpt_key():
 def test_a_second_round_refuses_to_replace_the_first(tmp_path, monkeypatch):
     """Predictions cost money to make; a re-run must not silently discard them."""
     excerpt_dir = _write_excerpts(tmp_path)
-    monkeypatch.setattr(C, "run_entries", lambda entries, cfg, batch_id=None: RAW)
+    monkeypatch.setattr(C, "run_entries", lambda entries, cfg, batch_id=None, **kw: RAW)
     out_dir = tmp_path / "out"
     # Version pinned: what is under test is the refusal, not which prompts ran.
     argv = [
@@ -1461,7 +1487,7 @@ def test_a_second_round_refuses_to_replace_the_first(tmp_path, monkeypatch):
 def test_the_refusal_comes_before_the_batch_is_submitted(tmp_path, monkeypatch):
     """Refusing after the round would have already spent the money it protects."""
     excerpt_dir = _write_excerpts(tmp_path)
-    monkeypatch.setattr(C, "run_entries", lambda entries, cfg, batch_id=None: RAW)
+    monkeypatch.setattr(C, "run_entries", lambda entries, cfg, batch_id=None, **kw: RAW)
     out_dir = tmp_path / "out"
     argv = ["--excerpt-dir", excerpt_dir, "--out-dir", str(out_dir)]
     assert C.main(argv) == 0
@@ -1476,7 +1502,7 @@ def test_the_refusal_comes_before_the_batch_is_submitted(tmp_path, monkeypatch):
 
 def test_overwrite_replaces_the_earlier_round(tmp_path, monkeypatch):
     excerpt_dir = _write_excerpts(tmp_path)
-    monkeypatch.setattr(C, "run_entries", lambda entries, cfg, batch_id=None: RAW)
+    monkeypatch.setattr(C, "run_entries", lambda entries, cfg, batch_id=None, **kw: RAW)
     out_dir = tmp_path / "out"
     argv = [
         "--excerpt-dir",
@@ -1495,7 +1521,7 @@ def test_overwrite_replaces_the_earlier_round(tmp_path, monkeypatch):
 def test_a_new_prompt_version_is_not_an_overwrite(tmp_path, monkeypatch):
     """The version directory is what keeps a revision from clobbering the last."""
     excerpt_dir = _write_excerpts(tmp_path)
-    monkeypatch.setattr(C, "run_entries", lambda entries, cfg, batch_id=None: RAW)
+    monkeypatch.setattr(C, "run_entries", lambda entries, cfg, batch_id=None, **kw: RAW)
     monkeypatch.setattr(
         C,
         "load_prompt_set",
@@ -1553,7 +1579,7 @@ def test_a_full_round_records_both_passes():
 def test_an_over_scaffolding_only_round_runs_and_writes(tmp_path, monkeypatch, capsys):
     sent = []
 
-    def _run(entries, cfg, batch_id=None):
+    def _run(entries, cfg, batch_id=None, **kw):
         sent.extend(entry["key"] for entry in entries)
         return RAW
 

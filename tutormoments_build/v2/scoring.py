@@ -33,11 +33,15 @@ scaffolding nor rigor (so the taxonomy was never asked), or the taxonomy found
 no listed type.
 
 Action diversity (same `--taxonomy` files): how many different strategies of
-the called-for family the tutor uses across a group's moments -- scaffolding
-types in scaffolding moments, rigor types in rigor moments. The Shannon entropy
-(bits) of that family's type distribution, built the same way (each moment
-weighs the same, its distinct types of the family share it equally). Moments
-with no type of the family (including `none`) are left out of it.
+each family the tutor uses where that action is present -- scaffolding types
+across the moments with scaffolding present, rigor types across those with
+rigor present, whatever the gold situation (fifty_fifty included). Present is
+read from the taxonomy's gate: the replay's *predicted* labels, the human
+round's *gold* labels. The Shannon entropy (bits) of that family's type
+distribution, built the same way (each moment weighs the same, its distinct
+types of the family share it equally; the other family's types are ignored).
+A present moment whose taxonomy found no type of the family counts as one
+`other` type.
 
 For both, moments whose answer is unknown (a failed request or unparseable
 reply at either stage, or nothing after the cut) are left out and counted by
@@ -53,9 +57,10 @@ tutors, from `classify_excerpts.py` and `taxonomy.py` output, so a replay's
 numbers can be read beside what the human tutor did at the same moments,
 measured by the same scorer. When a reference is given:
 
-- Every file of that kind is scored on the same moments: those in all of them,
-  minus the moments the human round skipped for having nothing after the cut.
-  How many each file lost is reported.
+- Every file of that kind is scored on the same moments: those in all of them.
+  How many each file lost is reported. Moments where the human tutor says
+  nothing after the cut are kept: replays are scored on them, and the human
+  round counts them as excluded (no human answer to score).
 - The scorer settings (model, thinking, prompt version, excerpt width) must
   match between the reference and every replay file, or the run stops
   (`--allow-settings-mismatch` to override).
@@ -155,11 +160,26 @@ def by_source(records: list[dict], sources: dict[str, str]) -> dict[str, list[di
     return dict(sorted(out.items()))
 
 
+NO_POST_CUT_REASON = "nothing after the cut"
+OVER_NOT_ASKED_GOLD = "over-scaffolding not asked (gold marks no scaffolding)"
+
+
+def stage_failure(stage: dict | None, name: str) -> str:
+    """Why a classification stage gave no answer: the request failed or the reply didn't parse."""
+    if not stage or (stage.get("error") and not stage.get("raw")):
+        return f"{name} request failed"
+    return f"{name} unparseable"
+
+
 def predictions(record: dict) -> dict:
-    """The replay's predicted scaffolding / rigor / over-scaffolding (None = unknown)."""
-    action = record.get("action_direction") or {}
-    scaffolding = action.get("scaffolding")
-    rigor = action.get("rigor")
+    """The replay's predicted scaffolding / rigor / over-scaffolding.
+
+    A prediction is None where there is no answer; `why` gives the reason for
+    each None.
+    """
+    action = record.get("action_direction")
+    scaffolding = (action or {}).get("scaffolding")
+    rigor = (action or {}).get("rigor")
     routing = record.get("over_scaffolding_routing") or {}
     if routing.get("reason") == classify_replays.NOT_ROUTED_NO_SCAFFOLDING:
         over = False
@@ -167,26 +187,59 @@ def predictions(record: dict) -> dict:
         over = (record.get("over_scaffolding") or {}).get("over_scaffolding")
     else:
         over = None
-    return {"scaffolding": scaffolding, "rigor": rigor, "over_scaffolding": over}
+    pred = {"scaffolding": scaffolding, "rigor": rigor, "over_scaffolding": over}
+    # The routing record already says why action_direction gave no answer.
+    action_why = {
+        classify_replays.NOT_ROUTED_FAILED: "action_direction request failed",
+        classify_replays.NOT_ROUTED_UNPARSEABLE: "action_direction unparseable",
+    }.get(routing.get("reason")) or stage_failure(action, "action_direction")
+    over_why = (
+        stage_failure(record.get("over_scaffolding"), "over_scaffolding")
+        if routing.get("routed")
+        else action_why
+    )
+    return with_reasons(record, pred, action_why, over_why)
 
 
 def human_predictions(record: dict) -> dict:
     """`predictions` for a `classify_excerpts.py` record, under the replay rule.
 
     Predicted no scaffolding is not over-scaffolding, whatever the (gold-gated)
-    over-scaffolding pass said. Predicted scaffolding that was never asked
-    (gold says no scaffolding) is unknown.
+    over-scaffolding pass said. Predicted scaffolding where gold says no
+    scaffolding was never asked the over-scaffolding question, so has no answer.
     """
-    action = record.get("action_direction") or {}
-    scaffolding = action.get("scaffolding")
-    rigor = action.get("rigor")
+    action = record.get("action_direction")
+    scaffolding = (action or {}).get("scaffolding")
+    rigor = (action or {}).get("rigor")
+    asked = scaffolding and record.get("over_scaffolding_asked")
     if scaffolding is False:
         over = False
-    elif scaffolding and record.get("over_scaffolding_asked"):
+    elif asked:
         over = (record.get("over_scaffolding") or {}).get("over_scaffolding")
     else:
         over = None
-    return {"scaffolding": scaffolding, "rigor": rigor, "over_scaffolding": over}
+    pred = {"scaffolding": scaffolding, "rigor": rigor, "over_scaffolding": over}
+    action_why = stage_failure(action, "action_direction")
+    if scaffolding is None:
+        over_why = action_why
+    elif asked:
+        over_why = stage_failure(record.get("over_scaffolding"), "over_scaffolding")
+    else:
+        over_why = OVER_NOT_ASKED_GOLD
+    return with_reasons(record, pred, action_why, over_why)
+
+
+def with_reasons(record: dict, pred: dict, action_why: str, over_why: str) -> dict:
+    """`pred` plus `why`: `{prediction: reason}` for each prediction that is None."""
+    if record.get("skipped") == T.NO_POST_CUT:
+        action_why = over_why = NO_POST_CUT_REASON
+    reasons = {
+        "scaffolding": action_why,
+        "rigor": action_why,
+        "over_scaffolding": over_why,
+    }
+    why = {k: reasons[k] for k, v in pred.items() if v is None}
+    return {**pred, "why": why}
 
 
 def gold_situation(record: dict, situations: dict[str, str]) -> str:
@@ -213,18 +266,22 @@ def score(records: list[dict], situations: dict[str, str], predict=predictions) 
     `predict` reads a record's predictions: `predictions` for replays,
     `human_predictions` for the human round.
 
-    Returns `{metric: {hits, n, excluded, rate}}`; `rate` is None when `n` is 0.
+    Returns `{metric: {hits, n, excluded, excluded_by_reason, rate}}`; `rate` is
+    None when `n` is 0.
     """
     joined = [(gold_situation(r, situations), predict(r)) for r in records]
 
     out = {}
     for metric in METRICS:
-        hits = n = excluded = 0
+        hits = n = 0
+        excluded: dict[str, int] = {}
         for gold, pred in joined:
             if metric.situations and gold not in metric.situations:
                 continue
-            if any(pred[k] is None for k in metric.needs):
-                excluded += 1
+            missing = [k for k in metric.needs if pred[k] is None]
+            if missing:
+                reason = pred["why"][missing[0]]
+                excluded[reason] = excluded.get(reason, 0) + 1
                 continue
             n += 1
             hits += bool(metric.hit(pred))
@@ -232,7 +289,8 @@ def score(records: list[dict], situations: dict[str, str], predict=predictions) 
             "situations": list(metric.situations) or "all",
             "hits": hits,
             "n": n,
-            "excluded": excluded,
+            "excluded": sum(excluded.values()),
+            "excluded_by_reason": dict(sorted(excluded.items())),
             "rate": hits / n if n else None,
         }
     return out
@@ -250,6 +308,8 @@ SITUATION_GROUPS = {
 
 
 NONE = "none"
+# Action diversity: a present family with none of its types found.
+OTHER = "other"
 
 
 def moment_types(record: dict, categories: dict[str, str]) -> set[str] | str:
@@ -283,21 +343,28 @@ def mean_distribution(moments: list[dict], order: list[str]) -> dict | None:
     return {c: sum(m.get(c, 0.0) for m in moments) / len(moments) for c in order}
 
 
-def grouped_moments(records: list[dict], situations: dict[str, str]):
-    """`(categories, {group: [moment types]}, {reason: excluded moments})`."""
+def moment_type_sets(records: list[dict], situations: dict[str, str]):
+    """`(categories, [(gold situation, moment types or exclusion reason)])`."""
     versions = {r["prompt_version"] for r in records}
     if len(versions) != 1:
         raise ValueError(f"taxonomy records mix prompt versions {sorted(versions)}")
     categories = T.parse_categories(T.load_template(versions.pop()))
-    group_of = {s: g for g, sits in SITUATION_GROUPS.items() for s in sits}
+    out = [
+        (gold_situation(r, situations), moment_types(r, categories)) for r in records
+    ]
+    return categories, out
 
+
+def grouped_moments(records: list[dict], situations: dict[str, str]):
+    """`(categories, {group: [moment types]}, {reason: excluded moments})`."""
+    categories, typed = moment_type_sets(records, situations)
+    group_of = {s: g for g, sits in SITUATION_GROUPS.items() for s in sits}
     moments: dict[str, list[set]] = {g: [] for g in SITUATION_GROUPS}
     excluded: dict[str, int] = {}
-    for record in records:
-        group = group_of.get(gold_situation(record, situations))
+    for situation, types in typed:
+        group = group_of.get(situation)
         if group is None:
             continue
-        types = moment_types(record, categories)
         if isinstance(types, str):
             excluded[types] = excluded.get(types, 0) + 1
         else:
@@ -335,26 +402,65 @@ def entropy_bits(distribution: dict[str, float]) -> float:
     return -sum(p * math.log2(p) for p in distribution.values() if p > 0) + 0.0
 
 
-def action_diversity(records: list[dict], situations: dict[str, str]) -> dict:
-    """Per group, the diversity of the called-for family's types across moments.
+def action_presence(record: dict) -> dict[str, bool | None]:
+    """`{family: present}` on the record's taxonomy gate.
 
-    Returns `{group: {family, situations, entropy_bits, distribution}}`, plus
-    `excluded`. `entropy_bits` is None if no moment used a type of the family.
+    A replay (`taxonomy_replays.py`) is gated on its predicted labels, stored in
+    `action_from`; its `labels` are the human tutor's gold and must not be read.
+    The human round (`taxonomy.py`) is gated on the gold `labels`.
     """
-    categories, moments, excluded = grouped_moments(records, situations)
+    gate = record.get("action_from")
+    if gate is not None:
+        if gate.get("gated_on") != "predicted":
+            raise ValueError(f"{record['moment_id']}: unknown gate {gate!r}")
+        return {"scaffolding": gate.get("scaffolding"), "rigor": gate.get("rigor")}
+    labels = record.get("labels")
+    if labels is None:
+        raise ValueError(f"{record['moment_id']}: no action_from or labels")
+    return {
+        "scaffolding": bool(labels.get("scaffolding_present")),
+        "rigor": bool(labels.get("rigor_present")),
+    }
+
+
+def action_diversity(records: list[dict], situations: dict[str, str]) -> dict:
+    """Per action family, the diversity of its types where the family is present.
+
+    Present is read from the taxonomy's gate (`action_presence`): predicted for
+    a replay, gold for the human round, in any gold situation. Only that
+    family's types count; a present moment whose taxonomy found none of them
+    counts as one `other` type. Returns `{family: {entropy_bits, n, other,
+    distribution}}`, plus `excluded`. `entropy_bits` is None if the family is
+    present nowhere.
+    """
+    categories, typed = moment_type_sets(records, situations)
+    excluded: dict[str, int] = {}
+    moments: list[tuple[dict, set]] = []
+    for record, (_, types) in zip(records, typed):
+        if isinstance(types, str):
+            excluded[types] = excluded.get(types, 0) + 1
+        else:
+            moments.append((action_presence(record), types))
     out: dict = {}
-    for group, ms in moments.items():
-        family = [c for c, f in categories.items() if f == group]
-        with_family = [t & set(family) for t in ms if t & set(family)]
-        distribution = mean_distribution([shares(t) for t in with_family], family)
-        h = None if distribution is None else entropy_bits(distribution)
-        out[group] = {
-            "family": group,
-            "situations": list(SITUATION_GROUPS[group]),
-            "entropy_bits": h,
+    for name in SITUATION_GROUPS:
+        family = {c for c, f in categories.items() if f == name}
+        # Present but no type of the family found: one `other` type.
+        present = [
+            (types & family) or {OTHER} for presence, types in moments if presence[name]
+        ]
+        distribution = mean_distribution(
+            [shares(t) for t in present],
+            [c for c in categories if c in family] + [OTHER],
+        )
+        out[name] = {
+            "entropy_bits": None
+            if distribution is None
+            else entropy_bits(distribution),
+            "n": len(present),
+            "other": sum(t == {OTHER} for t in present),
             "distribution": distribution,
         }
-    out["excluded"] = excluded
+    out["excluded"] = dict(sorted(excluded.items()))
     return out
 
 
@@ -399,28 +505,17 @@ def check_settings(reference: str, files: dict[str, list[dict]]) -> None:
 def align(reference: str, files: dict[str, list[dict]]):
     """Restrict every file to the same moments.
 
-    The moments in all files, minus those the human reference skipped for
-    having nothing after the cut (replays classify those). Returns
-    `(files restricted, {n, dropped: {path: moments}})`.
+    The moments in all files. Moments the human reference skipped for having
+    nothing after the cut stay in (replays classify those; the human scores
+    count them as excluded). Returns `(files restricted, {n, dropped: {path:
+    moments}})`.
     """
     shared = set.intersection(*({r["moment_id"] for r in rs} for rs in files.values()))
-    shared -= {
-        r["moment_id"] for r in files[reference] if r.get("skipped") == T.NO_POST_CUT
-    }
     restricted = {
         p: [r for r in rs if r["moment_id"] in shared] for p, rs in files.items()
     }
     dropped = {p: len(files[p]) - len(restricted[p]) for p in files}
     return restricted, {"n": len(shared), "dropped": dropped}
-
-
-def alignment_report(kind: str, reference: str, alignment: dict) -> str:
-    lines = [f"{kind}: human reference {reference}"]
-    lines.append(f"  scored on {alignment['n']} shared moments")
-    for path, n in alignment["dropped"].items():
-        if n:
-            lines.append(f"    dropped from {path}: {n}")
-    return "\n".join(lines)
 
 
 def merge(paths: list[str], files: dict[str, list[dict]]) -> list[dict]:
@@ -439,69 +534,187 @@ def merge(paths: list[str], files: dict[str, list[dict]]) -> list[dict]:
     return list(merged.values())
 
 
-def scopes(out: dict):
-    """`(scope name, {metric kind: {file: result}})`: all providers, then each one."""
-    kinds = ("decisions", "action_divergence", "action_diversity")
-    yield "all providers", {k: out[k] for k in kinds}
-    providers = sorted(
-        {p for k in kinds for per in out["by_provider"][k].values() for p in per}
+# ===========================================================================
+# Printout: one table per tutor source, metrics by provider
+# ===========================================================================
+
+DIVERSITY_ROWS = {f"{family} diversity": family for family in SITUATION_GROUPS}
+
+
+def provider_label(source: str) -> str:
+    prefix = "tutoring_provider_"
+    return (
+        f"Provider {source[len(prefix) :].upper()}"
+        if source.startswith(prefix)
+        else source
     )
-    for provider in providers:
-        yield (
-            provider,
-            {
-                k: {
-                    path: per[provider]
-                    for path, per in out["by_provider"][k].items()
-                    if provider in per
-                }
-                for k in kinds
-            },
-        )
 
 
-def label(path: str, reference: str | None) -> str:
-    return f"{path}  (human reference)" if path == reference else path
+def rate_cell(s: dict) -> str:
+    return "n/a" if s["rate"] is None else f"{100 * s['rate']:.1f}%"
 
 
-def divergence_report(divergence_by_file: dict[str, dict], reference=None) -> str:
-    lines = []
-    for path, d in divergence_by_file.items():
-        jsd = "n/a" if d["jsd"] is None else f"{d['jsd']:.4f}"
-        n = d["n"]
-        lines.append(label(path, reference))
-        lines.append(
-            f"  action JSD (scaffolding vs rigor)  {jsd}  "
-            f"(n = {n['scaffolding']} / {n['rigor']} moments)"
-        )
-        for reason, count in d["excluded"].items():
-            lines.append(f"    excluded, {reason}: {count}")
+def jsd_cell(d: dict) -> str:
+    return "n/a" if d["jsd"] is None else f"{d['jsd']:.3f}"
+
+
+def bits_cell(g: dict) -> str:
+    return "n/a" if g["entropy_bits"] is None else f"{g['entropy_bits']:.2f} bits"
+
+
+def render_table(header: list[str], rows: list[list[str]]) -> str:
+    """A box-drawn table, a rule between every row."""
+    widths = [max(len(r[i]) for r in [header, *rows]) for i in range(len(header))]
+
+    def rule(left, mid, right):
+        return left + mid.join("─" * (w + 2) for w in widths) + right
+
+    def line(cells):
+        return "│" + "│".join(f" {c:<{w}} " for c, w in zip(cells, widths)) + "│"
+
+    out = [rule("┌", "┬", "┐"), line(header)]
+    for row in rows:
+        out += [rule("├", "┼", "┤"), line(row)]
+    out.append(rule("└", "┴", "┘"))
+    return "\n".join(out)
+
+
+@dataclass
+class Table:
+    """One tutor source: a decisions file, a taxonomy file, or both."""
+
+    title: str
+    decisions: str | None = None
+    taxonomy: str | None = None
+
+
+def tables(out: dict, references: dict, taxonomy_sources: dict) -> list[Table]:
+    """The human reference first, then each replay with its taxonomy paired in.
+
+    `taxonomy_sources` maps a taxonomy file to the classification file it was
+    built from; a taxonomy file whose classification file wasn't given stands
+    alone.
+    """
+    found: list[Table] = []
+    human_d, human_t = references.get("decisions"), references.get("taxonomy")
+    if human_d or human_t:
+        found.append(Table("Human tutors", human_d, human_t))
+    by_decisions = {}
+    for path in out["decisions"]:
+        if path != human_d:
+            by_decisions[path] = Table(f"Replay {path}", decisions=path)
+            found.append(by_decisions[path])
+    for path in out["action_divergence"]:
+        if path == human_t:
+            continue
+        table = by_decisions.get(taxonomy_sources.get(path))
+        if table is not None and table.taxonomy is None:
+            table.taxonomy = path
+        else:
+            found.append(Table(f"Replay taxonomy {path}", taxonomy=path))
+    return found
+
+
+def settings_phrase(records: list[dict], role: str) -> str | None:
+    if not records:
+        return None
+    try:
+        s = file_settings(role, records)
+    except (KeyError, ValueError):
+        return None
+    return f"{s['model']} v{s['prompt_version']} for {role}"
+
+
+def table_report(
+    table: Table, out: dict, files: dict[str, list[dict]], sources: dict[str, str]
+) -> str:
+    records = files.get(table.decisions) or files.get(table.taxonomy) or []
+    counts: dict[str, int] = {}
+    for r in records:
+        counts[sources[r["moment_id"]]] = counts.get(sources[r["moment_id"]], 0) + 1
+    providers = sorted(counts)
+
+    def scoped(kind, path):
+        """`[all, *per provider]` results for one file, None where missing."""
+        if path is None:
+            return None
+        per = out["by_provider"][kind][path]
+        return [out[kind][path], *(per.get(p) for p in providers)]
+
+    rows = []
+    decisions = scoped("decisions", table.decisions)
+    if decisions:
+        for metric in METRICS:
+            rows.append(
+                [metric.name]
+                + [rate_cell(d[metric.name]) if d else "n/a" for d in decisions]
+            )
+    divergence = scoped("action_divergence", table.taxonomy)
+    diversity = scoped("action_diversity", table.taxonomy)
+    if divergence:
+        rows.append(["action JSD"] + [jsd_cell(d) if d else "n/a" for d in divergence])
+        for name, family in DIVERSITY_ROWS.items():
+            rows.append(
+                [name] + [bits_cell(d[family]) if d else "n/a" for d in diversity]
+            )
+
+    phrases = [
+        settings_phrase(files.get(table.decisions, []), "decisions"),
+        settings_phrase(files.get(table.taxonomy, []), "taxonomy"),
+    ]
+    widths = sorted(
+        {
+            scorer_settings(rs[0])["context_turns"]
+            for rs in (files.get(table.decisions), files.get(table.taxonomy))
+            if rs and "context_turns" in rs[0]
+        },
+        key=str,
+    )
+    phrases.append("width " + " / ".join(map(str, widths)) if widths else None)
+    phrases.append(f"{len(records)} moments")
+    header = ["Metric", "All"] + [
+        f"{provider_label(p)} ({counts[p]} moments)" for p in providers
+    ]
+    lines = [
+        f"{table.title} by provider ({', '.join(p for p in phrases if p)}):",
+        "",
+        render_table(header, rows),
+    ]
+    lines += table_notes(table, out, decisions, divergence, diversity)
     return "\n".join(lines)
 
 
-def diversity_report(diversity_by_file: dict[str, dict], reference=None) -> str:
-    lines = []
-    for path, d in diversity_by_file.items():
-        lines.append(label(path, reference))
-        for group in SITUATION_GROUPS:
-            g = d[group]
-            h = g["entropy_bits"]
-            value = "n/a" if h is None else f"{h:.3f} bits"
-            lines.append(f"  {group} diversity in {group} moments  {value}")
-        for reason, count in d["excluded"].items():
-            lines.append(f"    excluded, {reason}: {count}")
-    return "\n".join(lines)
-
-
-def report(scores_by_file: dict[str, dict], reference=None) -> str:
-    lines = []
-    for path, scores in scores_by_file.items():
-        lines.append(label(path, reference))
-        for name, s in scores.items():
-            rate = "  n/a" if s["rate"] is None else f"{100 * s['rate']:5.1f}%"
-            excluded = f"  ({s['excluded']} excluded)" if s["excluded"] else ""
-            lines.append(f"  {name:<22}{rate}  {s['hits']}/{s['n']}{excluded}")
-    return "\n".join(lines)
+def table_notes(table, out, decisions, divergence, diversity) -> list[str]:
+    """Footnotes for the All column: what was left out of the numbers above."""
+    notes = []
+    if decisions:
+        for name, s in decisions[0].items():
+            if s["excluded"]:
+                reasons = ", ".join(
+                    f"{why} {n}" for why, n in s["excluded_by_reason"].items()
+                )
+                notes.append(f"{name}: {s['excluded']} excluded ({reasons})")
+    if divergence:
+        excluded = [f"{k} {n}" for k, n in divergence[0]["excluded"].items()]
+        if excluded:
+            notes.append("taxonomy excluded: " + ", ".join(excluded))
+        other = [
+            f"{family} {diversity[0][family]['other']}"
+            for family in SITUATION_GROUPS
+            if diversity[0][family]["other"]
+        ]
+        if other:
+            notes.append(
+                "present but no type of the family (counted as `other` in diversity): "
+                + ", ".join(other)
+            )
+    for kind, path in (("decisions", table.decisions), ("taxonomy", table.taxonomy)):
+        dropped = (out["human_reference"].get(kind) or {}).get("dropped", {}).get(path)
+        if dropped:
+            notes.append(
+                f"{kind}: {dropped} moments dropped to match the human reference"
+            )
+    return ["  " + n for n in notes]
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -573,6 +786,7 @@ def main(argv: list[str] | None = None) -> int:
         },
     }
     references = {}
+    all_files: dict[str, list[dict]] = {}
     for kind, paths, human_paths, runs in (
         ("decisions", args.classifications, args.human, (("decisions", score),)),
         (
@@ -603,7 +817,7 @@ def main(argv: list[str] | None = None) -> int:
                 check_settings(reference, files)
             files, alignment = align(reference, files)
             out["human_reference"][kind] = {"files": human_paths, **alignment}
-            print(alignment_report(kind, reference, alignment))
+        all_files.update(files)
         for key, run in runs:
             for path, records in files.items():
                 scorer = run
@@ -614,14 +828,14 @@ def main(argv: list[str] | None = None) -> int:
                     source: scorer(subset, situations)
                     for source, subset in by_source(records, sources).items()
                 }
-    for scope, results in scopes(out):
-        print(f"===== {scope} =====")
-        if results["decisions"]:
-            print(report(results["decisions"], references.get("decisions")))
-        if results["action_divergence"]:
-            reference = references.get("taxonomy")
-            print(divergence_report(results["action_divergence"], reference))
-            print(diversity_report(results["action_diversity"], reference))
+    taxonomy_sources = {
+        path: (records[0].get("classification") or {}).get("file")
+        for path, records in all_files.items()
+        if path in out["action_divergence"]
+    }
+    for table in tables(out, references, taxonomy_sources):
+        print()
+        print(table_report(table, out, all_files, sources))
     if args.json_out:
         with open(args.json_out, "w", encoding="utf-8") as fh:
             json.dump(out, fh, indent=2)

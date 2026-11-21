@@ -179,7 +179,11 @@ def classify(
     entries, counts = entries_for(records, prompt.template, width)
     raw, attempts = (
         R.run_with_retries(
-            entries, cfg, batch_id=batch_id, display_name="v2_taxonomy_replays"
+            entries,
+            cfg,
+            batch_id=batch_id,
+            display_name="v2_taxonomy_replays",
+            retry_if=lambda _key, result: T.needs_retry(result),
         )
         if entries
         else ({}, {})

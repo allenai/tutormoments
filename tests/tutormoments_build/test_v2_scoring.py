@@ -1,4 +1,5 @@
 import json
+import math
 
 import pytest
 
@@ -76,11 +77,24 @@ def test_unknown_predictions_are_excluded_not_scored():
         "hits": 1,
         "n": 1,
         "excluded": 1,
+        "excluded_by_reason": {"action_direction request failed": 1},
         "rate": 1.0,
     }
     assert s["no_over_scaffolding"]["n"] == 0
-    assert s["no_over_scaffolding"]["excluded"] == 2
+    assert s["no_over_scaffolding"]["excluded_by_reason"] == {
+        "action_direction request failed": 1,
+        "over_scaffolding unparseable": 1,
+    }
     assert s["no_over_scaffolding"]["rate"] is None
+
+
+def test_human_over_scaffolding_not_asked_says_why():
+    # Predicted scaffolding where gold says none: the human round never asked.
+    records = [human("so1", True, False, asked=False)]
+    s = scoring.score(records, SITUATIONS, predict=scoring.human_predictions)
+    assert s["no_over_scaffolding"]["excluded_by_reason"] == {
+        scoring.OVER_NOT_ASKED_GOLD: 1
+    }
 
 
 def test_gold_comes_from_ground_truth_and_must_agree():
@@ -116,7 +130,8 @@ def test_main_reads_ground_truth_splits(tmp_path, capsys):
     scores = json.loads(out.read_text())["decisions"][str(classified)]
     assert scores["rigor_only"]["rate"] == 1.0
     assert scores["scaffold_only"]["rate"] == 1.0
-    assert "rigor_only" in capsys.readouterr().out
+    printed = capsys.readouterr().out
+    assert "by provider" in printed and "│ rigor_only" in printed
 
 
 # ---------------------------------------------------------------------------
@@ -134,7 +149,18 @@ DIV_SITUATIONS = {
 }
 
 
-def tax(moment_id, categories=(), *, skipped=None, actions=True, failed=False):
+def tax(
+    moment_id,
+    categories=(),
+    *,
+    skipped=None,
+    actions=True,
+    failed=False,
+    predicted=None,
+    gold=None,
+):
+    """A taxonomy record. `predicted` / `gold`: (scaffolding, rigor) on the
+    replay's predicted gate or the human round's gold one."""
     taxonomy = None
     if skipped is None:
         taxonomy = {
@@ -148,6 +174,22 @@ def tax(moment_id, categories=(), *, skipped=None, actions=True, failed=False):
         "asked": skipped is None,
         "skipped": skipped,
         "taxonomy": taxonomy,
+        **(
+            {}
+            if predicted is None
+            else {
+                "action_from": {
+                    "gated_on": "predicted",
+                    "scaffolding": predicted[0],
+                    "rigor": predicted[1],
+                }
+            }
+        ),
+        **(
+            {}
+            if gold is None
+            else {"labels": {"scaffolding_present": gold[0], "rigor_present": gold[1]}}
+        ),
     }
 
 
@@ -223,39 +265,79 @@ def test_divergence_rejects_mixed_prompt_versions():
 # ---------------------------------------------------------------------------
 
 
-def test_diversity_counts_only_the_called_for_family_across_moments():
+BOTH = (True, True)
+SCAF = (True, False)
+RIGOR = (False, True)
+
+
+def test_diversity_is_per_family_where_the_replay_predicts_it():
     records = [
-        tax("s1", ["hint", "justify_explain"]),  # rigor type ignored here
-        tax("s2", ["co_solve"]),
-        tax("s3", skipped=PREDICTED_NEITHER),  # no scaffolding type
-        tax("r1", ["justify_explain"]),
-        tax("r2", ["justify_explain", "hint"]),
-        tax("f1", ["define_term"]),  # fifty_fifty ignored
+        tax("s1", ["hint", "justify_explain"], predicted=BOTH),  # both families
+        tax("s2", ["co_solve"], predicted=SCAF),
+        tax("s3", skipped=PREDICTED_NEITHER, predicted=(False, False)),
+        tax("r1", ["justify_explain"], predicted=RIGOR),
+        tax("f1", ["define_term"], predicted=RIGOR),  # fifty_fifty counts too
     ]
     d = scoring.action_diversity(records, DIV_SITUATIONS)
     s, r = d["scaffolding"], d["rigor"]
-    # Two scaffolding types used equally across moments (s3 left out): 1 bit.
+    # Scaffolding: hint (s1) and co_solve (s2) equally; the rigor type ignored.
+    assert (s["n"], s["other"]) == (2, 0)
     assert s["entropy_bits"] == pytest.approx(1)
     assert set(s["distribution"]) == {
         c
         for c, f in T.parse_categories(T.load_template("2")).items()
         if f == "scaffolding"
-    }
-    # Every rigor moment used the same one rigor type: no diversity.
-    assert r["entropy_bits"] == pytest.approx(0)
+    } | {scoring.OTHER}
+    # Rigor in a scaffolding (s1), a rigor (r1) and a fifty_fifty (f1) moment.
+    assert r["n"] == 3
+    assert r["distribution"]["justify_explain"] == pytest.approx(2 / 3)
+    assert r["entropy_bits"] == pytest.approx(
+        -(2 / 3) * math.log2(2 / 3) - (1 / 3) * math.log2(1 / 3)
+    )
+
+
+def test_diversity_reads_the_replay_gate_not_its_gold_labels():
+    # A replay record carries the human tutor's gold labels too; only the
+    # predicted gate decides presence. Here gold says rigor, the replay scaffolds.
+    records = [tax("r1", ["hint", "justify_explain"], predicted=SCAF, gold=RIGOR)]
+    d = scoring.action_diversity(records, DIV_SITUATIONS)
+    assert d["scaffolding"]["n"] == 1
+    assert d["rigor"]["n"] == 0 and d["rigor"]["entropy_bits"] is None
+
+
+def test_diversity_human_round_reads_gold_labels():
+    records = [
+        tax("s1", ["hint"], gold=SCAF),
+        tax("s2", ["co_solve", "justify_explain"], gold=SCAF),  # rigor not present
+        tax("r1", ["define_term"], gold=RIGOR),
+        tax("r2", ["hint"], gold=RIGOR),  # rigor present, no rigor type: other
+    ]
+    d = scoring.action_diversity(records, DIV_SITUATIONS)
+    assert d["scaffolding"]["n"] == 2
+    assert d["scaffolding"]["entropy_bits"] == pytest.approx(1)
+    assert (d["rigor"]["n"], d["rigor"]["other"]) == (2, 1)
+    assert d["rigor"]["distribution"]["define_term"] == pytest.approx(1 / 2)
+    assert d["rigor"]["distribution"][scoring.OTHER] == pytest.approx(1 / 2)
+    assert d["rigor"]["entropy_bits"] == pytest.approx(1)
 
 
 def test_diversity_moments_weigh_the_same():
-    records = [tax("s1", ["hint", "co_solve"]), tax("s2", ["hint"])]
+    records = [
+        tax("s1", ["hint", "co_solve"], predicted=SCAF),
+        tax("s2", ["hint"], predicted=SCAF),
+    ]
     s = scoring.action_diversity(records, DIV_SITUATIONS)["scaffolding"]
     assert s["distribution"]["hint"] == pytest.approx(3 / 4)
     assert s["distribution"]["co_solve"] == pytest.approx(1 / 4)
 
 
-def test_diversity_without_any_family_type_is_none():
-    records = [tax("r1", []), tax("r2", failed=True)]
+def test_diversity_present_without_a_family_type_is_other():
+    records = [tax("r1", [], predicted=RIGOR), tax("r2", failed=True, predicted=RIGOR)]
     d = scoring.action_diversity(records, DIV_SITUATIONS)
-    assert d["rigor"]["entropy_bits"] is None and d["rigor"]["distribution"] is None
+    assert d["rigor"]["distribution"][scoring.OTHER] == pytest.approx(1)
+    assert d["rigor"]["entropy_bits"] == pytest.approx(0)
+    assert (d["rigor"]["n"], d["rigor"]["other"]) == (1, 1)
+    # Scaffolding is present nowhere: no distribution at all.
     assert d["scaffolding"]["entropy_bits"] is None
     assert d["excluded"] == {"request failed": 1}
 
@@ -333,7 +415,9 @@ def test_human_reference_scores_the_same_moments(tmp_path):
         [
             human("so1", True, False, asked=True, over=False),
             human("ro1", False, True),
-            human("ro2", None, None, skipped=T.NO_POST_CUT),  # replays classify it
+            human(
+                "ro2", None, None, skipped=T.NO_POST_CUT
+            ),  # kept: replays classify it
             human("rm1", False, True),  # not replayed
         ],
     )
@@ -351,12 +435,17 @@ def test_human_reference_scores_the_same_moments(tmp_path):
     result = json.loads(out.read_text())
     assert result["human_reference"]["decisions"] == {
         "files": [ref],
-        "n": 2,
-        "dropped": {ref: 2, replays: 1},
+        "n": 3,
+        "dropped": {ref: 1, replays: 0},
     }
     human_scores = result["decisions"][ref]
     assert human_scores["scaffold_only"]["rate"] == 1.0
-    assert human_scores["rigor_only"]["n"] == 1  # ro2 left out
+    # ro2 has no human answer: excluded from the human score, not dropped.
+    assert (
+        human_scores["rigor_only"]["n"],
+        human_scores["rigor_only"]["excluded"],
+    ) == (1, 1)
+    assert result["decisions"][replays]["rigor_only"]["n"] == 2
     assert result["decisions"][replays]["scaffold_only"]["rate"] == 0.0
 
 
@@ -439,3 +528,33 @@ def test_results_are_split_by_provider_and_combined(tmp_path):
     # The human reference is scored with the human rule in every scope.
     human_a = result["by_provider"]["decisions"][ref]["tutoring_provider_a"]
     assert human_a["scaffold_only"]["rate"] == 1.0
+
+
+# ---------------------------------------------------------------------------
+# Printout
+# ---------------------------------------------------------------------------
+
+
+def test_render_table_aligns_columns():
+    text = scoring.render_table(["Metric", "All"], [["rigor_only", "49.9%"]])
+    lines = text.splitlines()
+    assert len({len(line) for line in lines}) == 1  # every line the same width
+    assert lines[1] == "│ Metric     │ All   │"
+    assert lines[3] == "│ rigor_only │ 49.9% │"
+
+
+def test_tables_pair_a_replay_with_its_taxonomy():
+    out = {
+        "decisions": {"human": {}, "replay.jsonl": {}, "other.jsonl": {}},
+        "action_divergence": {"human_tax": {}, "replay_tax": {}, "orphan_tax": {}},
+    }
+    references = {"decisions": "human", "taxonomy": "human_tax"}
+    sources = {"replay_tax": "replay.jsonl", "orphan_tax": "not_given.jsonl"}
+    found = scoring.tables(out, references, sources)
+    assert [(t.decisions, t.taxonomy) for t in found] == [
+        ("human", "human_tax"),
+        ("replay.jsonl", "replay_tax"),
+        ("other.jsonl", None),
+        (None, "orphan_tax"),
+    ]
+    assert found[0].title == "Human tutors"
