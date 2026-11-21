@@ -359,3 +359,18 @@ def test_missing_personas_stop_a_multi_turn_run(monkeypatch, tmp_path, capsys):
     )
     assert code == 1
     assert "no persona" in capsys.readouterr().err
+
+
+def test_a_failed_moment_makes_the_run_exit_nonzero(monkeypatch, tmp_path, capsys):
+    import tutormoments.client
+
+    monkeypatch.setattr(RD, "load_moments", lambda *a, **k: ([_moment()], {}))
+    monkeypatch.setattr(tutormoments.client, "get_client", lambda *a, **k: object())
+
+    def boom(*a, **k):
+        raise RuntimeError("provider down")
+
+    monkeypatch.setattr(R, "replay", boom)
+    argv = ["--tutor", "gemini-4-argon", "--out-dir", str(tmp_path)]
+    assert R.main(argv) == 1
+    assert "1 moment(s) failed" in capsys.readouterr().err

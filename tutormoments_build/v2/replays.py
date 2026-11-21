@@ -473,6 +473,7 @@ def main(argv: list[str] | None = None) -> int:
         print(head + tail)
         return 0
 
+    incomplete = False
     for arm in arms:
         settings = settings_for(
             arm, args.tutor_prompt, tutor_prompts, student, student_prompts, args.turns
@@ -571,7 +572,13 @@ def main(argv: list[str] | None = None) -> int:
                     f"{usage.get('output_tokens', 0)} out / "
                     f"{usage.get('total_tokens', 0)} total"
                 )
-    return 0
+        if len(written) < len(todo):
+            print(
+                f"  {len(todo) - len(written)} moment(s) failed; rerun to retry them",
+                file=sys.stderr,
+            )
+            incomplete = True
+    return 1 if incomplete else 0
 
 
 if __name__ == "__main__":
