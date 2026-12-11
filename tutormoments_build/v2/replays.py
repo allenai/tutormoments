@@ -23,6 +23,7 @@ from tutormoments.usage import add_usage
 from tutormoments_build.v2 import (
     excerpts,
     jsonl_runs,
+    release_data,
     replay_config,
     replay_data,
     replay_prompts,
@@ -273,6 +274,7 @@ def build_record(
     result: dict,
     settings: dict,
     release: dict | None = None,
+    persona: dict | None = None,
 ) -> dict:
     m = moment.moment
     rows = result["generated_rows"]
@@ -304,6 +306,8 @@ def build_record(
         "excerpts": replay_excerpts(moment, rows),
         # The release build the moment and its transcript came from (release_data).
         "release": release,
+        # The persona the student played (traits.persona_provenance); None at N=1.
+        "persona": persona,
         "generated_at": jsonl_runs.utc_now(),
     }
 
@@ -518,6 +522,37 @@ def main(argv: list[str] | None = None) -> int:
                     file=sys.stderr,
                 )
                 return 1
+            other, unbuilt = traits.persona_builds(
+                personas, [m.moment_id for m in todo], release["build_id"]
+            )
+            if other:
+                print(
+                    f"{len(other)} persona(s) in {args.traits} were made from a "
+                    f"release build other than {release['build_id']} (e.g. "
+                    f"{other[0]}); regenerate them with `python -m "
+                    "tutormoments_build.v2.traits --overwrite`",
+                    file=sys.stderr,
+                )
+                return 1
+            if unbuilt:
+                logger.warning(
+                    "%d persona(s) in %s name no release build (made before builds "
+                    "were recorded); using them",
+                    len(unbuilt),
+                    args.traits,
+                )
+        if todo:
+            # Checked here too so --dry-run shows it; jsonl_runs.run checks again.
+            redo = {m.moment_id for m in todo}
+            try:
+                jsonl_runs.check_one_build(
+                    [r for k, r in jsonl_runs.load_by_id(path).items() if k not in redo],
+                    path,
+                    release,
+                )
+            except release_data.ReleaseDataError as error:
+                print(error, file=sys.stderr)
+                return 1
 
         print(
             f"replays: tutor {arm.name} ({arm.model} {arm.thinking}), "
@@ -561,10 +596,20 @@ def main(argv: list[str] | None = None) -> int:
                     else None
                 ),
             )
-            return build_record(moment, result, settings, release)
+            persona = (
+                traits.persona_provenance(personas[moment.moment_id])
+                if args.turns > 1
+                else None
+            )
+            return build_record(moment, result, settings, release, persona)
 
         written = jsonl_runs.run(
-            todo, path, work, overwrite=args.overwrite, concurrency=args.concurrency
+            todo,
+            path,
+            work,
+            overwrite=args.overwrite,
+            concurrency=args.concurrency,
+            release=release,
         )
         totals = {"tutor": {}, "student": {}}
         for record in written:

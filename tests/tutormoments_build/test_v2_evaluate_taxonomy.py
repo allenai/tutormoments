@@ -2,6 +2,8 @@
 
 import json
 
+import pytest
+
 from tutormoments_build.v2 import evaluate_taxonomy as E
 from tutormoments_build.v2 import taxonomy as T
 
@@ -342,7 +344,7 @@ _TEMPLATES = {
 }
 
 
-def _run_versions(tmp_path, monkeypatch, *extra):
+def _run_versions(tmp_path, monkeypatch, *extra, build_id=None, expect=0):
     annotations = tmp_path / "tutoring_provider_a_annotations.jsonl"
     row = {
         "source": "tutoring_provider_a",
@@ -358,6 +360,8 @@ def _run_versions(tmp_path, monkeypatch, *extra):
         ],
         labels={"scaffolding_present": True, "rigor_present": False},
     )
+    if build_id is not None:
+        record["release"] = {"build_id": build_id}
     for version in _TEMPLATES:
         width_dir = tmp_path / "preds" / "m" / version / "20"
         width_dir.mkdir(parents=True)
@@ -372,7 +376,7 @@ def _run_versions(tmp_path, monkeypatch, *extra):
         "--json", str(out),
         *extra,
     ]  # fmt: skip
-    assert E.main(argv) == 0
+    assert E.main(argv) == expect
     return {r["prompt_version"]: r for r in json.loads(out.read_text())}
 
 
@@ -389,6 +393,39 @@ def test_prompt_version_flag_scores_only_that_version(tmp_path, monkeypatch):
     assert sorted(_run_versions(tmp_path, monkeypatch, "--prompt-version", "1")) == [
         "1"
     ]
+
+
+def _gold_build(monkeypatch, build_id="b1"):
+    """Score as if the gold annotations came from release build ``build_id``."""
+    monkeypatch.setattr(
+        E.release_data,
+        "provenance",
+        lambda paths: {"build_id": build_id, "pinned": True, "files": {}},
+    )
+
+
+def test_predictions_from_the_gold_build_are_scored(tmp_path, monkeypatch):
+    _gold_build(monkeypatch)
+    results = _run_versions(tmp_path, monkeypatch, build_id="b1")
+    assert results["1"]["release_builds"] == ["b1"]
+    assert results["1"]["release"]["build_id"] == "b1"
+
+
+@pytest.mark.parametrize("build_id", ["b2", None])
+def test_predictions_from_another_build_or_none_are_refused(
+    tmp_path, monkeypatch, build_id
+):
+    _gold_build(monkeypatch)
+    # Like evaluate_scorer: whatever else was scored is still written.
+    assert _run_versions(tmp_path, monkeypatch, build_id=build_id, expect=1) == {}
+
+
+def test_allow_build_mismatch_scores_them_anyway(tmp_path, monkeypatch):
+    _gold_build(monkeypatch)
+    results = _run_versions(
+        tmp_path, monkeypatch, "--allow-build-mismatch", build_id="b2"
+    )
+    assert results["1"]["release_builds"] == ["b2"]
 
 
 def test_short_block_keeps_only_moments_at_or_under_the_turn_count():

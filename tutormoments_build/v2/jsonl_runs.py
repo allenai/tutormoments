@@ -7,6 +7,10 @@ the next run retries it.
 
 With `overwrite`, new records go to `<path>.partial` and replace the file only
 once all of them succeed. If any fail, the old file is left as it was.
+
+A file holds records from one release build only: a run whose `release` names
+a different build than the records it would keep (or keeps records naming no
+build) is refused before any work is done.
 """
 
 import datetime
@@ -15,6 +19,8 @@ import logging
 import os
 import threading
 from concurrent.futures import ThreadPoolExecutor, as_completed
+
+from tutormoments_build.v2 import release_data
 
 logger = logging.getLogger("tutormoments_build.v2.jsonl_runs")
 
@@ -43,13 +49,41 @@ def pending(moments, path: str, overwrite: bool = False) -> list:
     return [m for m in moments if overwrite or m.moment_id not in existing]
 
 
-def run(moments, path: str, work, *, overwrite=False, concurrency=4) -> list[dict]:
+def check_one_build(kept, path: str, release: dict | None) -> None:
+    """Refuse to add records from ``release``'s build beside ``kept`` from another.
+
+    Records naming no build (made before builds were recorded) count as a build
+    of their own, so they are refused beside new ones too.
+    """
+    build_id = (release or {}).get("build_id")
+    others = release_data.build_mismatch(kept, build_id)
+    if others:
+        raise release_data.ReleaseDataError(
+            f"{path} holds records from release build(s) "
+            f"{', '.join(map(str, others))}; this run reads {build_id}. "
+            "Redo every moment with --overwrite, or write to a new file"
+        )
+
+
+def run(
+    moments, path: str, work, *, overwrite=False, concurrency=4, release=None
+) -> list[dict]:
     """Run `work(moment) -> record` for each pending moment, writing as it goes.
+
+    ``release`` is the build the new records come from (see release_data); the
+    records left in the file must name the same one.
 
     Returns the records this call wrote.
     """
     existing = load_by_id(path)
     todo = pending(moments, path, overwrite)
+    if todo:
+        redo = {m.moment_id for m in todo}
+        check_one_build(
+            [r for moment_id, r in existing.items() if moment_id not in redo],
+            path,
+            release,
+        )
     os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
 
     if overwrite:

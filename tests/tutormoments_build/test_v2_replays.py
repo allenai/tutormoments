@@ -413,3 +413,95 @@ def test_a_written_replay_records_the_release_build(monkeypatch, tmp_path):
     [path] = tmp_path.rglob("*.jsonl")
     [record] = [json.loads(line) for line in path.read_text().splitlines()]
     assert record["release"] == RELEASE
+
+
+# ---------------------------------------------------------------- personas and builds
+
+
+def _personas(tmp_path, build_id, persona="Quiet."):
+    record = {
+        "moment_id": "m1",
+        "persona": persona,
+        "generator_model": "gemini-4-argon",
+        "thinking": {"thinking_level": "high"},
+        "trait_mode": "joined-3",
+        "generated_at": "2026-01-01T00:00:00",
+    }
+    if build_id is not None:
+        record["release"] = {"build_id": build_id}
+    path = tmp_path / "traits.jsonl"
+    path.write_text(json.dumps(record) + "\n")
+    return str(path)
+
+
+def _two_turn_run(monkeypatch, tmp_path, traits_path, *extra):
+    import tutormoments.client
+
+    monkeypatch.setattr(RD, "load_moments", lambda *a, **k: ([_moment()], {}))
+    monkeypatch.setattr(tutormoments.client, "get_client", lambda *a, **k: object())
+    result = _replay(_moment(), 2, ScriptedClient("t1", "t2"), ScriptedClient("s1"))
+    monkeypatch.setattr(R, "replay", lambda moment, **k: result)
+    argv = [
+        "--tutor", "gemini-4-argon",
+        "--turns", "2",
+        "--traits", traits_path,
+        "--out-dir", str(tmp_path / "out"),
+        *extra,
+    ]  # fmt: skip
+    return R.main(argv)
+
+
+def test_a_replay_records_the_persona_it_used(monkeypatch, tmp_path):
+    import hashlib
+
+    traits_path = _personas(tmp_path, "b1")
+    assert _two_turn_run(monkeypatch, tmp_path, traits_path) == 0
+    [path] = (tmp_path / "out").rglob("*.jsonl")
+    [record] = [json.loads(line) for line in path.read_text().splitlines()]
+    assert record["persona"] == {
+        "sha256": hashlib.sha256(b"Quiet.").hexdigest(),
+        "generator_model": "gemini-4-argon",
+        "thinking": {"thinking_level": "high"},
+        "trait_mode": "joined-3",
+        "generated_at": "2026-01-01T00:00:00",
+        "build_id": "b1",
+    }
+
+
+def test_a_one_turn_replay_records_no_persona(monkeypatch, tmp_path):
+    import tutormoments.client
+
+    monkeypatch.setattr(RD, "load_moments", lambda *a, **k: ([_moment()], {}))
+    monkeypatch.setattr(tutormoments.client, "get_client", lambda *a, **k: object())
+    result = _replay(_moment(), 1, ScriptedClient("t1"))
+    monkeypatch.setattr(R, "replay", lambda moment, **k: result)
+    assert R.main(["--tutor", "gemini-4-argon", "--out-dir", str(tmp_path)]) == 0
+    [path] = tmp_path.rglob("*.jsonl")
+    assert json.loads(path.read_text())["persona"] is None
+
+
+def test_a_persona_from_another_build_stops_the_run(monkeypatch, tmp_path, capsys):
+    traits_path = _personas(tmp_path, "b0")
+    assert _two_turn_run(monkeypatch, tmp_path, traits_path) == 1
+    assert "release build other than b1" in capsys.readouterr().err
+    assert not (tmp_path / "out").exists()
+
+
+def test_a_persona_naming_no_build_is_used_with_a_warning(
+    monkeypatch, tmp_path, caplog
+):
+    traits_path = _personas(tmp_path, None)
+    assert _two_turn_run(monkeypatch, tmp_path, traits_path) == 0
+    assert "name no release build" in caplog.text
+
+
+def test_dry_run_shows_a_file_from_another_build(monkeypatch, tmp_path, capsys):
+    traits_path = _personas(tmp_path, "b1")
+    assert _two_turn_run(monkeypatch, tmp_path, traits_path) == 0
+    [path] = (tmp_path / "out").rglob("*.jsonl")
+    record = json.loads(path.read_text())
+    record["moment_id"] = "other"
+    record["release"] = {"build_id": "b0"}
+    path.write_text(json.dumps(record) + "\n")
+    assert _two_turn_run(monkeypatch, tmp_path, traits_path, "--dry-run") == 1
+    assert "holds records from release build(s) b0" in capsys.readouterr().err

@@ -148,3 +148,31 @@ def provenance(paths, pointer_path: str = POINTER_PATH) -> dict:
         "pinned": build_id is not None and build_id == pinned,
         "files": files,
     }
+
+
+# ===========================================================================
+# Build checks: do records come from the build they are compared against?
+# ===========================================================================
+
+
+def record_builds(records) -> list[str | None]:
+    """The release builds ``records`` name, in first-seen order.
+
+    None stands for records that name no build (made before builds were
+    recorded, or from loose files).
+    """
+    seen: dict[str | None, None] = {}
+    for record in records:
+        seen.setdefault((record.get("release") or {}).get("build_id"))
+    return list(seen)
+
+
+def build_mismatch(records, build_id: str | None) -> list:
+    """Builds named by ``records`` other than ``build_id`` (None included)."""
+    return [b for b in record_builds(records) if b != build_id]
+
+
+def split_files(ground_truth_dir: str, stems) -> list[str]:
+    """The ``<stem>.jsonl`` files present in ``ground_truth_dir``."""
+    paths = (os.path.join(ground_truth_dir, f"{stem}.jsonl") for stem in stems)
+    return [p for p in paths if os.path.exists(p)]

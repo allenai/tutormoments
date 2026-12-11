@@ -11,6 +11,7 @@ Personas are made once; reruns skip moments already in the file. See README.md,
 """
 
 import argparse
+import hashlib
 import logging
 import random
 import sys
@@ -22,7 +23,13 @@ from tutormoments_build.traits import (
     DEFAULT_TRAIT_MODE,
     TraitGenerator,
 )
-from tutormoments_build.v2 import excerpts, jsonl_runs, replay_config, replay_data
+from tutormoments_build.v2 import (
+    excerpts,
+    jsonl_runs,
+    release_data,
+    replay_config,
+    replay_data,
+)
 
 logger = logging.getLogger("tutormoments_build.v2.traits")
 
@@ -134,6 +141,44 @@ def load_traits(path: str = DEFAULT_OUT) -> dict[str, dict]:
     return jsonl_runs.load_by_id(path)
 
 
+def persona_provenance(record: dict) -> dict:
+    """What a replay records about the persona it used.
+
+    The persona text's sha256 rather than the personas file's: the file grows
+    as personas are added, so its hash would change under replays that used
+    the same persona.
+    """
+    return {
+        "sha256": hashlib.sha256(record["persona"].encode("utf-8")).hexdigest(),
+        "generator_model": record.get("generator_model"),
+        "thinking": record.get("thinking"),
+        "trait_mode": record.get("trait_mode"),
+        "generated_at": record.get("generated_at"),
+        "build_id": (record.get("release") or {}).get("build_id"),
+    }
+
+
+def persona_builds(
+    traits: dict[str, dict], moment_ids, build_id: str | None
+) -> tuple[list[str], list[str]]:
+    """``(other_build, no_build)``: moment IDs whose persona isn't from ``build_id``.
+
+    ``other_build`` names another build; ``no_build`` names none (made before
+    builds were recorded). Moments without a persona are left out.
+    """
+    other, unbuilt = [], []
+    for moment_id in moment_ids:
+        record = traits.get(moment_id)
+        if not record:
+            continue
+        persona_build = (record.get("release") or {}).get("build_id")
+        if persona_build is None:
+            unbuilt.append(moment_id)
+        elif persona_build != build_id:
+            other.append(moment_id)
+    return other, unbuilt
+
+
 def persona_for(traits: dict[str, dict], moment_id: str) -> str:
     """The saved persona for a moment. Raises if missing; replays never make one."""
     record = traits.get(moment_id)
@@ -171,7 +216,12 @@ def generate(
         )
 
     return jsonl_runs.run(
-        moments, out_path, one, overwrite=overwrite, concurrency=concurrency
+        moments,
+        out_path,
+        one,
+        overwrite=overwrite,
+        concurrency=concurrency,
+        release=release,
     )
 
 
@@ -249,6 +299,19 @@ def main(argv: list[str] | None = None) -> int:
         todo = random.Random(args.seed).sample(todo, min(args.sample, len(todo)))
     if args.limit is not None:
         todo = todo[: args.limit]
+    release = replay_data.release_provenance(
+        args.ground_truth, args.transcripts, slides_path=None
+    )
+    if todo:
+        # Checked here too so --dry-run shows it; generate checks again.
+        redo = {m.moment_id for m in todo}
+        try:
+            jsonl_runs.check_one_build(
+                [r for k, r in existing.items() if k not in redo], args.out, release
+            )
+        except release_data.ReleaseDataError as error:
+            print(error, file=sys.stderr)
+            return 1
 
     print(
         f"traits: {spec.model} {spec.thinking}, mode {DEFAULT_TRAIT_MODE}\n"
@@ -270,9 +333,7 @@ def main(argv: list[str] | None = None) -> int:
         spec=spec,
         overwrite=args.overwrite,
         concurrency=args.concurrency,
-        release=replay_data.release_provenance(
-            args.ground_truth, args.transcripts, slides_path=None
-        ),
+        release=release,
     )
     usage: dict = {}
     for record in written:

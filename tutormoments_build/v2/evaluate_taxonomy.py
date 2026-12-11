@@ -795,6 +795,12 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--splits", nargs="+", default=list(DEFAULT_SPLITS))
     parser.add_argument(
+        "--allow-build-mismatch",
+        action="store_true",
+        help="Score predictions made from a release build other than the gold "
+        "annotations', or naming none (refused by default)",
+    )
+    parser.add_argument(
         "--short-turns",
         type=int,
         default=SHORT_POST_CUT_TURNS,
@@ -819,13 +825,19 @@ def main(argv: list[str] | None = None) -> int:
     pass_categories = parse_categories(load_template())
     annotations = load_annotations(args.annotations)
     gold = gold_by_moment(annotations)
+    # The release build the gold came from (see release_data); predictions
+    # made from another build are refused below.
+    read = list(args.annotations) + release_data.split_files(
+        args.ground_truth_dir, args.splits
+    )
+    release = release_data.provenance(read)
+    print(f"release build: {release['build_id']}")
 
     results = []
-    read = list(args.annotations)
+    refused = 0
     for split in args.splits:
         ground_truth = read_ground_truth(args.ground_truth_dir, split)
         if ground_truth is not None:
-            read.append(os.path.join(args.ground_truth_dir, f"{split}.jsonl"))
             passes = {
                 "kind": "passes",
                 "split": split,
@@ -848,6 +860,26 @@ def main(argv: list[str] | None = None) -> int:
                     if not os.path.exists(path):
                         logger.warning("no predictions at %s; skipping", path)
                         continue
+                    predictions = load_predictions(path)
+                    others = release_data.build_mismatch(
+                        predictions.values(), release["build_id"]
+                    )
+                    if others:
+                        logger.log(
+                            logging.WARNING if args.allow_build_mismatch else logging.ERROR,
+                            "%s was made from release build(s) %s, not the gold's "
+                            "%s; %s",
+                            path,
+                            ", ".join(map(str, others)),
+                            release["build_id"],
+                            "scoring anyway (--allow-build-mismatch)"
+                            if args.allow_build_mismatch
+                            else "not scored (re-run taxonomy, or pass "
+                            "--allow-build-mismatch)",
+                        )
+                        if not args.allow_build_mismatch:
+                            refused += 1
+                            continue
                     result = {
                         "kind": "model",
                         "model": model,
@@ -855,13 +887,14 @@ def main(argv: list[str] | None = None) -> int:
                         "context_turns": width,
                         "split": split,
                         **evaluate_predictions(
-                            gold, load_predictions(path), categories, args.short_turns
+                            gold, predictions, categories, args.short_turns
                         ),
+                        "release_builds": release_data.record_builds(predictions.values()),
                     }
                     results.append(result)
                     print(report_model(result, list(categories)))
 
-    if not any(r["kind"] == "model" for r in results):
+    if not refused and not any(r["kind"] == "model" for r in results):
         logger.error(
             "no prediction files found under %s; run "
             "`python -m tutormoments_build.v2.taxonomy` first",
@@ -869,9 +902,7 @@ def main(argv: list[str] | None = None) -> int:
         )
         return 1
 
-    # The release build the gold came from (see release_data), on every result.
-    release = release_data.provenance(read)
-    print(f"release build: {release['build_id']}")
+    # The release build the gold came from, on every result.
     for result in results:
         result["release"] = release
 
@@ -880,7 +911,7 @@ def main(argv: list[str] | None = None) -> int:
             json.dump(results, fh, indent=1)
             fh.write("\n")
         logger.info("wrote %s", args.json_out)
-    return 0
+    return 1 if refused else 0
 
 
 if __name__ == "__main__":

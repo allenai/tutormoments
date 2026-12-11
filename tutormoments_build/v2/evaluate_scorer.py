@@ -282,21 +282,9 @@ def agreement_by_moment(ground_truth: list[dict]) -> dict[str, dict] | None:
     return {r["moment_id"]: (r.get("agreement") or {}) for r in ground_truth}
 
 
-def prediction_builds(predictions: list[dict]) -> list[str | None]:
-    """The release builds a prediction file's records name, in first-seen order."""
-    seen: dict[str | None, None] = {}
-    for record in predictions:
-        seen.setdefault((record.get("release") or {}).get("build_id"))
-    return list(seen)
-
-
-def build_mismatch(predictions: list[dict], gold_build: str | None) -> list:
-    """Builds named by the predictions other than the ground truth's.
-
-    None stands for predictions that name no build (made before builds were
-    recorded, or from loose files).
-    """
-    return [b for b in prediction_builds(predictions) if b != gold_build]
+# Shared with the replay and taxonomy scorers (see release_data).
+prediction_builds = release_data.record_builds
+build_mismatch = release_data.build_mismatch
 
 
 def stale_moments(predictions: list[dict], ground_truth: list[dict]) -> list[str]:

@@ -558,3 +558,71 @@ def test_tables_pair_a_replay_with_its_taxonomy():
         (None, "orphan_tax"),
     ]
     assert found[0].title == "Human tutors"
+
+
+# ---------------------------------------------------------------- release builds
+
+
+def _gold_build(monkeypatch, build_id="b1"):
+    """Score as if the ground truth came from release build ``build_id``."""
+    monkeypatch.setattr(
+        scoring.release_data,
+        "provenance",
+        lambda paths: {"build_id": build_id, "pinned": True, "files": {}},
+    )
+
+
+def _stamped(tmp_path, build_id):
+    records = [record("so1", True, False, over=False)]
+    if build_id is not None:
+        for r in records:
+            r["release"] = {"build_id": build_id}
+    return replay_file(tmp_path, records)
+
+
+def test_a_file_from_the_gold_build_is_scored_and_the_build_recorded(
+    tmp_path, monkeypatch
+):
+    _gold_build(monkeypatch)
+    gt = ground_truth(tmp_path)
+    out = tmp_path / "scores.json"
+    argv = [_stamped(tmp_path, "b1"), "--ground-truth", gt, "--json", str(out)]
+    assert scoring.main(argv) == 0
+    release = json.loads(out.read_text())["release"]
+    assert release["build_id"] == "b1"
+    assert release["build_mismatch_allowed"] is False
+
+
+@pytest.mark.parametrize("build_id", ["b2", None])
+def test_a_file_from_another_build_or_none_is_refused(
+    tmp_path, monkeypatch, capsys, build_id
+):
+    _gold_build(monkeypatch)
+    gt = ground_truth(tmp_path)
+    out = tmp_path / "scores.json"
+    argv = [_stamped(tmp_path, build_id), "--ground-truth", gt, "--json", str(out)]
+    assert scoring.main(argv) == 1
+    assert "--allow-build-mismatch" in capsys.readouterr().err
+    assert not out.exists()
+
+
+def test_a_human_reference_from_another_build_is_refused_too(tmp_path, monkeypatch):
+    _gold_build(monkeypatch)
+    gt = ground_truth(tmp_path)
+    ref = write(tmp_path / "human.jsonl", [human("so1", True, False)])
+    argv = [_stamped(tmp_path, "b1"), "--human", ref, "--ground-truth", gt]
+    assert scoring.main(argv) == 1
+
+
+def test_allow_build_mismatch_scores_and_says_so(tmp_path, monkeypatch):
+    _gold_build(monkeypatch)
+    gt = ground_truth(tmp_path)
+    out = tmp_path / "scores.json"
+    argv = [
+        _stamped(tmp_path, None),
+        "--ground-truth", gt,
+        "--json", str(out),
+        "--allow-build-mismatch",
+    ]  # fmt: skip
+    assert scoring.main(argv) == 0
+    assert json.loads(out.read_text())["release"]["build_mismatch_allowed"] is True

@@ -11,7 +11,8 @@ This puts the build in `temp/release/builds/<build_id>/`. Every file is checked 
 
 - **New builds.** Moving to a new build is a PR that changes `release.json`. After pulling that change, the scripts stop with a message to run `release pull` until you've fetched the build.
 - **Trying a build before its PR.** Point `TUTORMOMENTS_V2_RELEASE` at its folder. Outputs record that it wasn't the pinned build.
-- **What every output records.** Excerpts, predictions, taxonomy labels, personas, replays and replay classifications carry a `release` block: the build ID, whether it is the pinned build, and the sha256 of each input read.
+- **What every output records.** Excerpts, predictions, taxonomy labels, personas, replays and replay classifications carry a `release` block: the build ID, whether it is the pinned build, and the sha256 of each input read. Replays also record the persona they used (its text's sha256, model and build).
+- **Build checks.** `evaluate_scorer`, `evaluate_taxonomy` and `scoring` refuse files made from a build other than the gold's, or naming none (made before builds were recorded); `--allow-build-mismatch` scores them anyway and says so. `replays` and `traits` refuse to add records to a file holding another build's (use `--overwrite` or a new file), and replays stop on a persona from another build. Personas naming no build are used with a warning.
 
 The splits are `dev` and `test`. `iteration` is retired: regenerate old excerpts, and rename old prediction and taxonomy files from `iteration.jsonl` to `dev.jsonl` (or regenerate them).
 

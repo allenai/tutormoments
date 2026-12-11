@@ -107,7 +107,9 @@ def test_generate_writes_records_and_resumes(tmp_path):
     assert record["usage"]["total_tokens"] > 0
 
     calls_before = len(client.calls)
-    second = T.generate([_moment("m1"), _moment("m2")], out, client=client, spec=SPEC)
+    second = T.generate(
+        [_moment("m1"), _moment("m2")], out, client=client, spec=SPEC, release=release
+    )
     assert [r["moment_id"] for r in second] == ["m2"]
     assert len(client.calls) - calls_before == len(ALL_DIMENSIONS)
     assert set(T.load_traits(out)) == {"m1", "m2"}
@@ -189,3 +191,27 @@ def test_a_failure_under_overwrite_keeps_the_old_file(tmp_path):
             overwrite=True,
         )
     assert T.load_traits(str(out))["m1"]["persona"] == "old"
+
+
+def test_a_rerun_beside_personas_from_another_build_stops_before_any_call(
+    monkeypatch, tmp_path, capsys
+):
+    import tutormoments.client
+
+    out = tmp_path / "traits.jsonl"
+    out.write_text(
+        json.dumps({"moment_id": "m1", "persona": "p", "release": {"build_id": "b0"}})
+        + "\n"
+    )
+    monkeypatch.setattr(RD, "load_moments", lambda *a, **k: ([_moment("m1"), _moment("m2")], {}))
+    monkeypatch.setattr(
+        RD, "release_provenance", lambda *a, **k: {"build_id": "b1", "files": {}}
+    )
+    monkeypatch.setattr(
+        tutormoments.client,
+        "get_client",
+        lambda *a, **k: pytest.fail("no call may be made"),
+    )
+    assert T.main(["--out", str(out), "--dry-run"]) == 1
+    assert "holds records from release build(s) b0" in capsys.readouterr().err
+    assert T.main(["--out", str(out)]) == 1

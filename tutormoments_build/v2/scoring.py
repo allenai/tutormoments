@@ -81,7 +81,7 @@ import sys
 from dataclasses import dataclass
 
 from tutormoments.taxonomy import js_divergence
-from tutormoments_build.v2 import classify_replays, excerpts, jsonl_runs
+from tutormoments_build.v2 import classify_replays, excerpts, jsonl_runs, release_data
 from tutormoments_build.v2 import taxonomy as T
 from tutormoments_build.v2.taxonomy_replays import PREDICTED_NEITHER
 
@@ -717,6 +717,33 @@ def table_notes(table, out, decisions, divergence, diversity) -> list[str]:
     return ["  " + n for n in notes]
 
 
+def refused_builds(files: dict[str, list[dict]], build_id, allow: bool) -> bool:
+    """Report files whose records name a build other than ``build_id``.
+
+    Returns True when any do and ``allow`` is off: the run should stop, since
+    scores would mix moments from different releases. Files made before builds
+    were recorded name none and are refused too.
+    """
+    refused = False
+    for path, records in files.items():
+        others = release_data.build_mismatch(records, build_id)
+        if not others:
+            continue
+        print(
+            f"{path} was made from release build(s) "
+            f"{', '.join(map(str, others))}, not the ground truth's {build_id}"
+            + ("; scoring anyway (--allow-build-mismatch)" if allow else ""),
+            file=sys.stderr,
+        )
+        refused = refused or not allow
+    if refused:
+        print(
+            "not scored: regenerate these files, or pass --allow-build-mismatch",
+            file=sys.stderr,
+        )
+    return refused
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="python -m tutormoments_build.v2.scoring",
@@ -758,6 +785,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="Score even if a replay file's scorer settings differ from the reference's",
     )
     parser.add_argument(
+        "--allow-build-mismatch",
+        action="store_true",
+        help="Score files made from a release build other than the ground "
+        "truth's, or naming none (refused by default)",
+    )
+    parser.add_argument(
         "--ground-truth", default=excerpts.DEFAULT_GROUND_TRUTH_DIR, metavar="DIR"
     )
     parser.add_argument(
@@ -773,7 +806,16 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("give classification file(s), --taxonomy file(s), or both")
     situations = load_situations(args.ground_truth)
     sources = load_sources(args.ground_truth)
+    # The release build the gold situations came from (see release_data).
+    release = release_data.provenance(
+        release_data.split_files(args.ground_truth, excerpts.SPLIT_STEMS)
+    )
+    print(f"release build: {release['build_id']}")
     out: dict[str, dict] = {
+        "release": {
+            **release,
+            "build_mismatch_allowed": args.allow_build_mismatch,
+        },
         "decisions": {},
         "action_divergence": {},
         "action_diversity": {},
@@ -806,6 +848,8 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"no records in {path}", file=sys.stderr)
                 return 1
             files[path] = records
+        if refused_builds(files, release["build_id"], args.allow_build_mismatch):
+            return 1
         reference = None
         if human_paths:
             # One reference from every split's file, keyed by the joined paths.
