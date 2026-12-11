@@ -18,8 +18,8 @@ parser (``tutormoments.scoring._parse_decomposed``).
 
 Only ground-truth moments are decomposed. Output is
 ``data/ground_truth/student_state.jsonl``: one record per ground-truth moment, in
-ground-truth order, with ``moment_id`` and ``split`` for joining against
-the release build's ``benchmark/<split>.jsonl``. Moments no adjudicator described are still
+ground-truth order. Readers join on ``moment_id``, which is unique across splits;
+``split`` is kept for reference only. Moments no adjudicator described are still
 written (``facets`` None, ``skipped`` giving the reason), so every moment joins.
 
 ``--model`` defaults to ``claude-opus-5-5`` and must be configured as for
