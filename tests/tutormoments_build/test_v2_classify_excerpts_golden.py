@@ -12,9 +12,9 @@ versions are stored as hashes. To regenerate after an intended change:
 """
 
 import hashlib
-from unittest import mock
 import json
 import os
+from unittest import mock
 
 from tutormoments_build.v2 import classify_excerpts as C
 from tutormoments_build.v2 import jsonl_runs

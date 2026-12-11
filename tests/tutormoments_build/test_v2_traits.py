@@ -68,9 +68,7 @@ def test_ids_must_be_unique_across_splits():
     gt = {"dev": [{"moment_id": "a"}], "test": [{"moment_id": "a"}]}
     with pytest.raises(ValueError, match="appears in both 'dev' and 'test'"):
         RD.check_unique_ids(gt)
-    RD.check_unique_ids(
-        {"dev": [{"moment_id": "a"}], "test": [{"moment_id": "b"}]}
-    )
+    RD.check_unique_ids({"dev": [{"moment_id": "a"}], "test": [{"moment_id": "b"}]})
 
 
 def test_adapter_is_uncapped_and_sums_usage():
@@ -95,9 +93,7 @@ def test_generate_writes_records_and_resumes(tmp_path):
     client = FakeClient()
 
     release = {"build_id": "b1", "pinned": True, "files": {}}
-    first = T.generate(
-        [_moment("m1")], out, client=client, spec=SPEC, release=release
-    )
+    first = T.generate([_moment("m1")], out, client=client, spec=SPEC, release=release)
     assert [r["moment_id"] for r in first] == ["m1"]
     record = T.load_traits(out)["m1"]
     assert record["release"] == release
@@ -203,7 +199,9 @@ def test_a_rerun_beside_personas_from_another_build_stops_before_any_call(
         json.dumps({"moment_id": "m1", "persona": "p", "release": {"build_id": "b0"}})
         + "\n"
     )
-    monkeypatch.setattr(RD, "load_moments", lambda *a, **k: ([_moment("m1"), _moment("m2")], {}))
+    monkeypatch.setattr(
+        RD, "load_moments", lambda *a, **k: ([_moment("m1"), _moment("m2")], {})
+    )
     monkeypatch.setattr(
         RD, "release_provenance", lambda *a, **k: {"build_id": "b1", "files": {}}
     )

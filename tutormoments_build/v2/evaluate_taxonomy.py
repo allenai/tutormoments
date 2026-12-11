@@ -222,7 +222,9 @@ def moment_gold(annotations: list[dict]) -> dict | None:
     }
 
 
-def load_annotations(annotations_paths=DEFAULT_ANNOTATIONS_FILES) -> dict[str, list[dict]]:
+def load_annotations(
+    annotations_paths=DEFAULT_ANNOTATIONS_FILES,
+) -> dict[str, list[dict]]:
     """Return {moment_id: annotations} from release annotation files.
 
     Rows recording a transcript with no key moments carry no moment and are
@@ -866,7 +868,9 @@ def main(argv: list[str] | None = None) -> int:
                     )
                     if others:
                         logger.log(
-                            logging.WARNING if args.allow_build_mismatch else logging.ERROR,
+                            logging.WARNING
+                            if args.allow_build_mismatch
+                            else logging.ERROR,
                             "%s was made from release build(s) %s, not the gold's "
                             "%s; %s",
                             path,
@@ -889,7 +893,9 @@ def main(argv: list[str] | None = None) -> int:
                         **evaluate_predictions(
                             gold, predictions, categories, args.short_turns
                         ),
-                        "release_builds": release_data.record_builds(predictions.values()),
+                        "release_builds": release_data.record_builds(
+                            predictions.values()
+                        ),
                     }
                     results.append(result)
                     print(report_model(result, list(categories)))

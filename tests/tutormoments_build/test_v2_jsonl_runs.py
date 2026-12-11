@@ -75,4 +75,6 @@ def test_overwrite_of_every_moment_moves_the_file_to_the_new_build(tmp_path):
 
 def test_nothing_to_do_is_not_a_mismatch(tmp_path):
     path = _existing(tmp_path / "r.jsonl", "b0", "a")
-    assert jsonl_runs.run(_moments("a"), path, _work(None), release=_release("b1")) == []
+    assert (
+        jsonl_runs.run(_moments("a"), path, _work(None), release=_release("b1")) == []
+    )

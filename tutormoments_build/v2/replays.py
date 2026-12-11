@@ -546,7 +546,11 @@ def main(argv: list[str] | None = None) -> int:
             redo = {m.moment_id for m in todo}
             try:
                 jsonl_runs.check_one_build(
-                    [r for k, r in jsonl_runs.load_by_id(path).items() if k not in redo],
+                    [
+                        r
+                        for k, r in jsonl_runs.load_by_id(path).items()
+                        if k not in redo
+                    ],
                     path,
                     release,
                 )
