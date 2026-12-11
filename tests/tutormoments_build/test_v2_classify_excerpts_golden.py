@@ -63,10 +63,10 @@ def _labels(scaffolding, rigor, over=False):
 
 
 RECORDS = {
-    "iteration": [
-        _record("aaa", "iteration", _labels(True, False, True), "scaffold_only"),
-        _record("bbb", "iteration", _labels(False, True), "rigor_maj"),
-        _record("ccc", "iteration", _labels(True, True), "fifty_fifty", facets=()),
+    "dev": [
+        _record("aaa", "dev", _labels(True, False, True), "scaffold_only"),
+        _record("bbb", "dev", _labels(False, True), "rigor_maj"),
+        _record("ccc", "dev", _labels(True, True), "fifty_fifty", facets=()),
     ],
     "test": [
         _record("ddd", "test", _labels(True, False), "scaffold_maj", post_cut_rows=0),

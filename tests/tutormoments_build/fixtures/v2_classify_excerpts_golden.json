@@ -1,14 +1,14 @@
 {
  "hashes": {
-  "1": "70ccaab165d35a7bfdcfda83035577abb9259a790686b1884ac258a4bc871f22",
-  "2": "5e40de18b4bf3ac3a2edfbf5ee25cb9a6cc14e495d8ec24553d0cd4023fe1285",
-  "3": "89df55cb94c9a94e4b3df2097f2e20f879068c3708a410bef7cade61cfce080c",
-  "4": "28bce9db47c65f02da38178f844442af968d6d485acc16375a7e31450b904120",
-  "5": "3cfc176a5e9c23561dee4ef7239923e460a3b36bc1d863dd160a4f83f843d5ed",
-  "6": "c0d0f7ce31ac59362ac3a0ad63558d86c9df064c058c323abf71037e6c32d2ce",
-  "7": "246bf30963fe535acb93e79ca1c3d627466846549f4c3c628256571cd69fd0fb",
-  "8": "dc987f2ee49e8c65c3a149ff88ecdeab59b14e73a53af1a9f07beceabd6b8caf",
-  "9": "6f5e2144c558f0ca122ebd8f47e8a1a9c832f9c77efdd84a78505670a9a8fc32"
+  "1": "9434e40adb2d63393fe4659554510256f0ce6281e6c0c76fd9ce38574cfbea38",
+  "2": "f119c88b10a193297b6055865f9fa15353b17e9f5d05b7e723dea9f016004a63",
+  "3": "093a4b40512a252f720033b90997a10eaa3d376d0435d8bfbea79fe0122dc85d",
+  "4": "04adeec8c3677b11ec6ec3797e1441d449c8842a97fdc466540913c666b421f8",
+  "5": "892c0d6218957d2d4ccf642411489dc8f4e6ee5cb84f0b84d4d73ab1a9956252",
+  "6": "02c7c084953b85a8116920a97d05de5032895bf13a8d167749c60893f8452ac0",
+  "7": "ad142a5fc20e7480ea8a1b659c70f4326050194a612b0ca7bd353fb02f5eb3f0",
+  "8": "769bcccb466112e7119a716909feb3e1e199b9550019c3de7f4852d8bc76349a",
+  "9": "f40896b507d6d148c8c479c7bf90a1d0bad4581881ec775730966193e6d99022"
  },
  "latest": {
   "action_direction+over_scaffolding@20": {
@@ -156,7 +156,7 @@
    ],
    "prediction_dir": "out/vendor_golden-model/9/20",
    "records": {
-    "iteration": [
+    "dev": [
      {
       "action_direction": {
        "description": "a",
@@ -182,6 +182,7 @@
         "J01",
         "J02"
        ],
+       "file": null,
        "model": "m",
        "prompt": "p",
        "situation_method": "majority"
@@ -225,9 +226,10 @@
        "over_scaffolding": "prompts/v2/v2_scorer/9/over-scaffolding.md"
       },
       "provider": "gemini",
+      "release": null,
       "situation_type": "scaffold_only",
       "skipped": null,
-      "split": "iteration",
+      "split": "dev",
       "thinking": {
        "include_thoughts": true,
        "thinking_level": "high"
@@ -282,9 +284,10 @@
        "over_scaffolding": "prompts/v2/v2_scorer/9/over-scaffolding.md"
       },
       "provider": "gemini",
+      "release": null,
       "situation_type": "rigor_maj",
       "skipped": null,
-      "split": "iteration",
+      "split": "dev",
       "thinking": {
        "include_thoughts": true,
        "thinking_level": "high"
@@ -321,6 +324,7 @@
         "J01",
         "J02"
        ],
+       "file": null,
        "model": "m",
        "prompt": "p",
        "situation_method": "majority"
@@ -364,9 +368,10 @@
        "over_scaffolding": "prompts/v2/v2_scorer/9/over-scaffolding.md"
       },
       "provider": "gemini",
+      "release": null,
       "situation_type": "fifty_fifty",
       "skipped": null,
-      "split": "iteration",
+      "split": "dev",
       "thinking": {
        "include_thoughts": true,
        "thinking_level": "high"
@@ -413,6 +418,7 @@
        "over_scaffolding": "prompts/v2/v2_scorer/9/over-scaffolding.md"
       },
       "provider": "gemini",
+      "release": null,
       "situation_type": "scaffold_maj",
       "skipped": "no_post_cut_content",
       "split": "test",
@@ -452,6 +458,7 @@
         "J01",
         "J02"
        ],
+       "file": null,
        "model": "m",
        "prompt": "p",
        "situation_method": "majority"
@@ -495,6 +502,7 @@
        "over_scaffolding": "prompts/v2/v2_scorer/9/over-scaffolding.md"
       },
       "provider": "gemini",
+      "release": null,
       "situation_type": "rigor_only",
       "skipped": null,
       "split": "test",
@@ -511,7 +519,7 @@
      }
     ]
    },
-   "report": "\nPredictions written\n\n  model: vendor/golden-model (include_thoughts: True, thinking_level: high)\n\n  prompts: v9 (prompts/v2/v2_scorer/9/)\n  excerpt: 20\n  output:  out/\n\n  split         moments     scaffolding           rigor    over-scaffolding\n  -------------------------------------------------------------------------\n  iteration           3       1 / 0 / 2       0 / 1 / 2           1 / 1 / 0\n  test                2       0 / 1 / 0       1 / 0 / 0           0 / 0 / 1\n\n  (counts are yes / no / unparsed)\n  1 moment(s) not classified: nothing after the cut point\n  over-scaffolding asked on 3 moment(s); 1 not asked (gold says no scaffolding here)\n\n  tokens: 15 in / 3 out / 21 total\n"
+   "report": "\nPredictions written\n\n  model: vendor/golden-model (include_thoughts: True, thinking_level: high)\n\n  prompts: v9 (prompts/v2/v2_scorer/9/)\n  excerpt: 20\n  output:  out/\n\n  split         moments     scaffolding           rigor    over-scaffolding\n  -------------------------------------------------------------------------\n  dev                 3       1 / 0 / 2       0 / 1 / 2           1 / 1 / 0\n  test                2       0 / 1 / 0       1 / 0 / 0           0 / 0 / 1\n\n  (counts are yes / no / unparsed)\n  1 moment(s) not classified: nothing after the cut point\n  over-scaffolding asked on 3 moment(s); 1 not asked (gold says no scaffolding here)\n\n  tokens: 15 in / 3 out / 21 total\n"
   },
   "action_direction+over_scaffolding@full": {
    "counts": {
@@ -658,7 +666,7 @@
    ],
    "prediction_dir": "out/vendor_golden-model/9/full",
    "records": {
-    "iteration": [
+    "dev": [
      {
       "action_direction": {
        "description": "a",
@@ -684,6 +692,7 @@
         "J01",
         "J02"
        ],
+       "file": null,
        "model": "m",
        "prompt": "p",
        "situation_method": "majority"
@@ -727,9 +736,10 @@
        "over_scaffolding": "prompts/v2/v2_scorer/9/over-scaffolding.md"
       },
       "provider": "gemini",
+      "release": null,
       "situation_type": "scaffold_only",
       "skipped": null,
-      "split": "iteration",
+      "split": "dev",
       "thinking": {
        "include_thoughts": true,
        "thinking_level": "high"
@@ -784,9 +794,10 @@
        "over_scaffolding": "prompts/v2/v2_scorer/9/over-scaffolding.md"
       },
       "provider": "gemini",
+      "release": null,
       "situation_type": "rigor_maj",
       "skipped": null,
-      "split": "iteration",
+      "split": "dev",
       "thinking": {
        "include_thoughts": true,
        "thinking_level": "high"
@@ -823,6 +834,7 @@
         "J01",
         "J02"
        ],
+       "file": null,
        "model": "m",
        "prompt": "p",
        "situation_method": "majority"
@@ -866,9 +878,10 @@
        "over_scaffolding": "prompts/v2/v2_scorer/9/over-scaffolding.md"
       },
       "provider": "gemini",
+      "release": null,
       "situation_type": "fifty_fifty",
       "skipped": null,
-      "split": "iteration",
+      "split": "dev",
       "thinking": {
        "include_thoughts": true,
        "thinking_level": "high"
@@ -915,6 +928,7 @@
        "over_scaffolding": "prompts/v2/v2_scorer/9/over-scaffolding.md"
       },
       "provider": "gemini",
+      "release": null,
       "situation_type": "scaffold_maj",
       "skipped": "no_post_cut_content",
       "split": "test",
@@ -954,6 +968,7 @@
         "J01",
         "J02"
        ],
+       "file": null,
        "model": "m",
        "prompt": "p",
        "situation_method": "majority"
@@ -997,6 +1012,7 @@
        "over_scaffolding": "prompts/v2/v2_scorer/9/over-scaffolding.md"
       },
       "provider": "gemini",
+      "release": null,
       "situation_type": "rigor_only",
       "skipped": null,
       "split": "test",
@@ -1013,7 +1029,7 @@
      }
     ]
    },
-   "report": "\nPredictions written\n\n  model: vendor/golden-model (include_thoughts: True, thinking_level: high)\n\n  prompts: v9 (prompts/v2/v2_scorer/9/)\n  excerpt: full\n  output:  out/\n\n  split         moments     scaffolding           rigor    over-scaffolding\n  -------------------------------------------------------------------------\n  iteration           3       1 / 0 / 2       0 / 1 / 2           1 / 1 / 0\n  test                2       0 / 1 / 0       1 / 0 / 0           0 / 0 / 1\n\n  (counts are yes / no / unparsed)\n  1 moment(s) not classified: nothing after the cut point\n  over-scaffolding asked on 3 moment(s); 1 not asked (gold says no scaffolding here)\n\n  tokens: 15 in / 3 out / 21 total\n"
+   "report": "\nPredictions written\n\n  model: vendor/golden-model (include_thoughts: True, thinking_level: high)\n\n  prompts: v9 (prompts/v2/v2_scorer/9/)\n  excerpt: full\n  output:  out/\n\n  split         moments     scaffolding           rigor    over-scaffolding\n  -------------------------------------------------------------------------\n  dev                 3       1 / 0 / 2       0 / 1 / 2           1 / 1 / 0\n  test                2       0 / 1 / 0       1 / 0 / 0           0 / 0 / 1\n\n  (counts are yes / no / unparsed)\n  1 moment(s) not classified: nothing after the cut point\n  over-scaffolding asked on 3 moment(s); 1 not asked (gold says no scaffolding here)\n\n  tokens: 15 in / 3 out / 21 total\n"
   },
   "over_scaffolding@20": {
    "counts": {
@@ -1083,7 +1099,7 @@
    ],
    "prediction_dir": "out/vendor_golden-model/9/20",
    "records": {
-    "iteration": [
+    "dev": [
      {
       "action_direction": null,
       "classified": true,
@@ -1097,6 +1113,7 @@
         "J01",
         "J02"
        ],
+       "file": null,
        "model": "m",
        "prompt": "p",
        "situation_method": "majority"
@@ -1139,9 +1156,10 @@
        "over_scaffolding": "prompts/v2/v2_scorer/9/over-scaffolding.md"
       },
       "provider": "gemini",
+      "release": null,
       "situation_type": "scaffold_only",
       "skipped": null,
-      "split": "iteration",
+      "split": "dev",
       "thinking": {
        "include_thoughts": true,
        "thinking_level": "high"
@@ -1185,9 +1203,10 @@
        "over_scaffolding": "prompts/v2/v2_scorer/9/over-scaffolding.md"
       },
       "provider": "gemini",
+      "release": null,
       "situation_type": "rigor_maj",
       "skipped": null,
-      "split": "iteration",
+      "split": "dev",
       "thinking": {
        "include_thoughts": true,
        "thinking_level": "high"
@@ -1212,6 +1231,7 @@
         "J01",
         "J02"
        ],
+       "file": null,
        "model": "m",
        "prompt": "p",
        "situation_method": "majority"
@@ -1254,9 +1274,10 @@
        "over_scaffolding": "prompts/v2/v2_scorer/9/over-scaffolding.md"
       },
       "provider": "gemini",
+      "release": null,
       "situation_type": "fifty_fifty",
       "skipped": null,
-      "split": "iteration",
+      "split": "dev",
       "thinking": {
        "include_thoughts": true,
        "thinking_level": "high"
@@ -1302,6 +1323,7 @@
        "over_scaffolding": "prompts/v2/v2_scorer/9/over-scaffolding.md"
       },
       "provider": "gemini",
+      "release": null,
       "situation_type": "scaffold_maj",
       "skipped": "no_post_cut_content",
       "split": "test",
@@ -1329,6 +1351,7 @@
         "J01",
         "J02"
        ],
+       "file": null,
        "model": "m",
        "prompt": "p",
        "situation_method": "majority"
@@ -1371,6 +1394,7 @@
        "over_scaffolding": "prompts/v2/v2_scorer/9/over-scaffolding.md"
       },
       "provider": "gemini",
+      "release": null,
       "situation_type": "rigor_only",
       "skipped": null,
       "split": "test",
@@ -1387,7 +1411,7 @@
      }
     ]
    },
-   "report": "\nPredictions written\n\n  model: vendor/golden-model (include_thoughts: True, thinking_level: high)\n\n  prompts: v9 (prompts/v2/v2_scorer/9/)\n  excerpt: 20\n  passes:  over_scaffolding only\n  output:  out/\n\n  split         moments     scaffolding           rigor    over-scaffolding\n  -------------------------------------------------------------------------\n  iteration           3       0 / 0 / 0       0 / 0 / 0           1 / 1 / 0\n  test                2       0 / 0 / 0       0 / 0 / 0           0 / 0 / 1\n\n  (counts are yes / no / unparsed)\n  1 moment(s) not classified: nothing after the cut point\n  over-scaffolding asked on 3 moment(s); 1 not asked (gold says no scaffolding here)\n\n  tokens: 5 in / 1 out / 6 total\n"
+   "report": "\nPredictions written\n\n  model: vendor/golden-model (include_thoughts: True, thinking_level: high)\n\n  prompts: v9 (prompts/v2/v2_scorer/9/)\n  excerpt: 20\n  passes:  over_scaffolding only\n  output:  out/\n\n  split         moments     scaffolding           rigor    over-scaffolding\n  -------------------------------------------------------------------------\n  dev                 3       0 / 0 / 0       0 / 0 / 0           1 / 1 / 0\n  test                2       0 / 0 / 0       0 / 0 / 0           0 / 0 / 1\n\n  (counts are yes / no / unparsed)\n  1 moment(s) not classified: nothing after the cut point\n  over-scaffolding asked on 3 moment(s); 1 not asked (gold says no scaffolding here)\n\n  tokens: 5 in / 1 out / 6 total\n"
   },
   "over_scaffolding@full": {
    "counts": {
@@ -1457,7 +1481,7 @@
    ],
    "prediction_dir": "out/vendor_golden-model/9/full",
    "records": {
-    "iteration": [
+    "dev": [
      {
       "action_direction": null,
       "classified": true,
@@ -1471,6 +1495,7 @@
         "J01",
         "J02"
        ],
+       "file": null,
        "model": "m",
        "prompt": "p",
        "situation_method": "majority"
@@ -1513,9 +1538,10 @@
        "over_scaffolding": "prompts/v2/v2_scorer/9/over-scaffolding.md"
       },
       "provider": "gemini",
+      "release": null,
       "situation_type": "scaffold_only",
       "skipped": null,
-      "split": "iteration",
+      "split": "dev",
       "thinking": {
        "include_thoughts": true,
        "thinking_level": "high"
@@ -1559,9 +1585,10 @@
        "over_scaffolding": "prompts/v2/v2_scorer/9/over-scaffolding.md"
       },
       "provider": "gemini",
+      "release": null,
       "situation_type": "rigor_maj",
       "skipped": null,
-      "split": "iteration",
+      "split": "dev",
       "thinking": {
        "include_thoughts": true,
        "thinking_level": "high"
@@ -1586,6 +1613,7 @@
         "J01",
         "J02"
        ],
+       "file": null,
        "model": "m",
        "prompt": "p",
        "situation_method": "majority"
@@ -1628,9 +1656,10 @@
        "over_scaffolding": "prompts/v2/v2_scorer/9/over-scaffolding.md"
       },
       "provider": "gemini",
+      "release": null,
       "situation_type": "fifty_fifty",
       "skipped": null,
-      "split": "iteration",
+      "split": "dev",
       "thinking": {
        "include_thoughts": true,
        "thinking_level": "high"
@@ -1676,6 +1705,7 @@
        "over_scaffolding": "prompts/v2/v2_scorer/9/over-scaffolding.md"
       },
       "provider": "gemini",
+      "release": null,
       "situation_type": "scaffold_maj",
       "skipped": "no_post_cut_content",
       "split": "test",
@@ -1703,6 +1733,7 @@
         "J01",
         "J02"
        ],
+       "file": null,
        "model": "m",
        "prompt": "p",
        "situation_method": "majority"
@@ -1745,6 +1776,7 @@
        "over_scaffolding": "prompts/v2/v2_scorer/9/over-scaffolding.md"
       },
       "provider": "gemini",
+      "release": null,
       "situation_type": "rigor_only",
       "skipped": null,
       "split": "test",
@@ -1761,7 +1793,7 @@
      }
     ]
    },
-   "report": "\nPredictions written\n\n  model: vendor/golden-model (include_thoughts: True, thinking_level: high)\n\n  prompts: v9 (prompts/v2/v2_scorer/9/)\n  excerpt: full\n  passes:  over_scaffolding only\n  output:  out/\n\n  split         moments     scaffolding           rigor    over-scaffolding\n  -------------------------------------------------------------------------\n  iteration           3       0 / 0 / 0       0 / 0 / 0           1 / 1 / 0\n  test                2       0 / 0 / 0       0 / 0 / 0           0 / 0 / 1\n\n  (counts are yes / no / unparsed)\n  1 moment(s) not classified: nothing after the cut point\n  over-scaffolding asked on 3 moment(s); 1 not asked (gold says no scaffolding here)\n\n  tokens: 5 in / 1 out / 6 total\n"
+   "report": "\nPredictions written\n\n  model: vendor/golden-model (include_thoughts: True, thinking_level: high)\n\n  prompts: v9 (prompts/v2/v2_scorer/9/)\n  excerpt: full\n  passes:  over_scaffolding only\n  output:  out/\n\n  split         moments     scaffolding           rigor    over-scaffolding\n  -------------------------------------------------------------------------\n  dev                 3       0 / 0 / 0       0 / 0 / 0           1 / 1 / 0\n  test                2       0 / 0 / 0       0 / 0 / 0           0 / 0 / 1\n\n  (counts are yes / no / unparsed)\n  1 moment(s) not classified: nothing after the cut point\n  over-scaffolding asked on 3 moment(s); 1 not asked (gold says no scaffolding here)\n\n  tokens: 5 in / 1 out / 6 total\n"
   }
  },
  "latest_version": "9"
