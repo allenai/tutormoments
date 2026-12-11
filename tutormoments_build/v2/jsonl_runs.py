@@ -9,6 +9,7 @@ With `overwrite`, new records go to `<path>.partial` and replace the file only
 once all of them succeed. If any fail, the old file is left as it was.
 """
 
+import datetime
 import json
 import logging
 import os
@@ -16,6 +17,11 @@ import threading
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 logger = logging.getLogger("tutormoments_build.v2.jsonl_runs")
+
+
+def utc_now() -> str:
+    """The current UTC time as records store it in ``generated_at``."""
+    return datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S")
 
 
 def load_by_id(path: str) -> dict[str, dict]:

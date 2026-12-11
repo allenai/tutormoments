@@ -155,6 +155,8 @@ def build_record(
         # The release build the replayed moment came from (see release_data).
         "release": classification.get("release"),
         "usage": (taxonomy or {}).get("usage", dict(C.ZERO_USAGE)),
+        # When the response was turned into this record (UTC).
+        "generated_at": jsonl_runs.utc_now(),
     }
 
 

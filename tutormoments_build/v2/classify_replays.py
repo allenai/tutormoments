@@ -190,6 +190,9 @@ def build_record(
         # The release build the replayed moment came from (see release_data).
         "release": replay.get("release"),
         "usage": C._sum_usage((action or {}).get("usage"), (over or {}).get("usage")),
+        # When the responses were turned into this record (UTC); the replay's
+        # own time is replay.generated_at.
+        "generated_at": jsonl_runs.utc_now(),
     }
 
 

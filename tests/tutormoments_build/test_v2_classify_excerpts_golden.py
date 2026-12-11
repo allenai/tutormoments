@@ -12,10 +12,12 @@ versions are stored as hashes. To regenerate after an intended change:
 """
 
 import hashlib
+from unittest import mock
 import json
 import os
 
 from tutormoments_build.v2 import classify_excerpts as C
+from tutormoments_build.v2 import jsonl_runs
 
 GOLDEN = os.path.join(
     os.path.dirname(__file__), "fixtures", "v2_classify_excerpts_golden.json"
@@ -96,7 +98,16 @@ def _hash(value) -> str:
     return hashlib.sha256(json.dumps(value, sort_keys=True).encode("utf-8")).hexdigest()
 
 
+# Records stamp the time they were made; pinned so snapshots are stable.
+GENERATED_AT = "2026-01-01T00:00:00"
+
+
 def snapshot_version(version: str) -> dict:
+    with mock.patch.object(jsonl_runs, "utc_now", lambda: GENERATED_AT):
+        return _snapshot_version(version)
+
+
+def _snapshot_version(version: str) -> dict:
     """Everything the human round produces for RECORDS at one prompt version."""
     import copy
 

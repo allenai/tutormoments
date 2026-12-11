@@ -47,6 +47,7 @@ from collections import Counter
 
 from tutormoments.logging_setup import logging_args_parent, setup_logging
 from tutormoments_build.resources import resource_text
+from tutormoments_build.v2 import jsonl_runs
 from tutormoments_build.v2.build_ground_truth import (
     DEFAULT_ANNOTATOR_LABELS,
     DEFAULT_EXCLUDED_ANNOTATORS,
@@ -277,6 +278,8 @@ def build_record(gt: dict, merged: dict | None, raw: dict | None, cfg: V2Spec) -
         "thinking": dict(cfg.thinking),
         "prompt": PROMPT_PATH,
         "similarity_threshold": SIMILARITY_THRESHOLD,
+        # When the response was turned into this record (UTC).
+        "generated_at": jsonl_runs.utc_now(),
     }
     if merged is None:
         return {

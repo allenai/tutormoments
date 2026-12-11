@@ -6,7 +6,6 @@ The loop follows v1's `tutormoments.conversation.run_conversation`.
 """
 
 import argparse
-import datetime
 import logging
 import os
 import random
@@ -305,9 +304,7 @@ def build_record(
         "excerpts": replay_excerpts(moment, rows),
         # The release build the moment and its transcript came from (release_data).
         "release": release,
-        "generated_at": datetime.datetime.now(datetime.timezone.utc).strftime(
-            "%Y-%m-%dT%H:%M:%S"
-        ),
+        "generated_at": jsonl_runs.utc_now(),
     }
 
 

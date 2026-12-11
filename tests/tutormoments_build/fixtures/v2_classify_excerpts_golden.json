@@ -1,14 +1,14 @@
 {
  "hashes": {
-  "1": "9434e40adb2d63393fe4659554510256f0ce6281e6c0c76fd9ce38574cfbea38",
-  "2": "f119c88b10a193297b6055865f9fa15353b17e9f5d05b7e723dea9f016004a63",
-  "3": "093a4b40512a252f720033b90997a10eaa3d376d0435d8bfbea79fe0122dc85d",
-  "4": "04adeec8c3677b11ec6ec3797e1441d449c8842a97fdc466540913c666b421f8",
-  "5": "892c0d6218957d2d4ccf642411489dc8f4e6ee5cb84f0b84d4d73ab1a9956252",
-  "6": "02c7c084953b85a8116920a97d05de5032895bf13a8d167749c60893f8452ac0",
-  "7": "ad142a5fc20e7480ea8a1b659c70f4326050194a612b0ca7bd353fb02f5eb3f0",
-  "8": "769bcccb466112e7119a716909feb3e1e199b9550019c3de7f4852d8bc76349a",
-  "9": "f40896b507d6d148c8c479c7bf90a1d0bad4581881ec775730966193e6d99022"
+  "1": "b56ef12b3c877c2b11055741e0dddae3d7c72cff3328b110b990d81b85a53949",
+  "2": "74162320d8ce042139187d8b77c2c054b8a32b4577f1166e3d80f8cbb0a9f28a",
+  "3": "34002e634eb400d5c01fb63248f817052beb8e8c975e91fdd6e843534dd65a9d",
+  "4": "e99a5fae6f3a6b9e3392266177fd045aee7777c4116ff0f2347d94297de4fcb3",
+  "5": "ace96fe4adede0ac0e6cd80abd42073b5b587f236e7b9d81f121eaafad31b0c6",
+  "6": "d94418fcc05badfb3c968173835558a12e28758a6c8589342a3937ae9c471152",
+  "7": "0e13367ab582b7287a25e579ef41a91c0def6f11734cb7681fbca91ec3b9010f",
+  "8": "e4d822814795791c3915913fe143e52cdd214aa48ace3cafc1fa5013d507d7ee",
+  "9": "4f2a34e13726fce4957e7e92a62d390cd755f103bc6066472b2282fd71173213"
  },
  "latest": {
   "action_direction+over_scaffolding@20": {
@@ -187,6 +187,7 @@
        "prompt": "p",
        "situation_method": "majority"
       },
+      "generated_at": "2026-01-01T00:00:00",
       "labels": {
        "over_scaffolding_present": true,
        "rigor_present": false,
@@ -260,6 +261,7 @@
       },
       "conversation_id": "c-bbb",
       "description_from": null,
+      "generated_at": "2026-01-01T00:00:00",
       "labels": {
        "over_scaffolding_present": false,
        "rigor_present": true,
@@ -329,6 +331,7 @@
        "prompt": "p",
        "situation_method": "majority"
       },
+      "generated_at": "2026-01-01T00:00:00",
       "labels": {
        "over_scaffolding_present": false,
        "rigor_present": true,
@@ -394,6 +397,7 @@
       },
       "conversation_id": "c-ddd",
       "description_from": null,
+      "generated_at": "2026-01-01T00:00:00",
       "labels": {
        "over_scaffolding_present": false,
        "rigor_present": false,
@@ -463,6 +467,7 @@
        "prompt": "p",
        "situation_method": "majority"
       },
+      "generated_at": "2026-01-01T00:00:00",
       "labels": {
        "over_scaffolding_present": false,
        "rigor_present": false,
@@ -697,6 +702,7 @@
        "prompt": "p",
        "situation_method": "majority"
       },
+      "generated_at": "2026-01-01T00:00:00",
       "labels": {
        "over_scaffolding_present": true,
        "rigor_present": false,
@@ -770,6 +776,7 @@
       },
       "conversation_id": "c-bbb",
       "description_from": null,
+      "generated_at": "2026-01-01T00:00:00",
       "labels": {
        "over_scaffolding_present": false,
        "rigor_present": true,
@@ -839,6 +846,7 @@
        "prompt": "p",
        "situation_method": "majority"
       },
+      "generated_at": "2026-01-01T00:00:00",
       "labels": {
        "over_scaffolding_present": false,
        "rigor_present": true,
@@ -904,6 +912,7 @@
       },
       "conversation_id": "c-ddd",
       "description_from": null,
+      "generated_at": "2026-01-01T00:00:00",
       "labels": {
        "over_scaffolding_present": false,
        "rigor_present": false,
@@ -973,6 +982,7 @@
        "prompt": "p",
        "situation_method": "majority"
       },
+      "generated_at": "2026-01-01T00:00:00",
       "labels": {
        "over_scaffolding_present": false,
        "rigor_present": false,
@@ -1118,6 +1128,7 @@
        "prompt": "p",
        "situation_method": "majority"
       },
+      "generated_at": "2026-01-01T00:00:00",
       "labels": {
        "over_scaffolding_present": true,
        "rigor_present": false,
@@ -1180,6 +1191,7 @@
       },
       "conversation_id": "c-bbb",
       "description_from": null,
+      "generated_at": "2026-01-01T00:00:00",
       "labels": {
        "over_scaffolding_present": false,
        "rigor_present": true,
@@ -1236,6 +1248,7 @@
        "prompt": "p",
        "situation_method": "majority"
       },
+      "generated_at": "2026-01-01T00:00:00",
       "labels": {
        "over_scaffolding_present": false,
        "rigor_present": true,
@@ -1300,6 +1313,7 @@
       },
       "conversation_id": "c-ddd",
       "description_from": null,
+      "generated_at": "2026-01-01T00:00:00",
       "labels": {
        "over_scaffolding_present": false,
        "rigor_present": false,
@@ -1356,6 +1370,7 @@
        "prompt": "p",
        "situation_method": "majority"
       },
+      "generated_at": "2026-01-01T00:00:00",
       "labels": {
        "over_scaffolding_present": false,
        "rigor_present": false,
@@ -1500,6 +1515,7 @@
        "prompt": "p",
        "situation_method": "majority"
       },
+      "generated_at": "2026-01-01T00:00:00",
       "labels": {
        "over_scaffolding_present": true,
        "rigor_present": false,
@@ -1562,6 +1578,7 @@
       },
       "conversation_id": "c-bbb",
       "description_from": null,
+      "generated_at": "2026-01-01T00:00:00",
       "labels": {
        "over_scaffolding_present": false,
        "rigor_present": true,
@@ -1618,6 +1635,7 @@
        "prompt": "p",
        "situation_method": "majority"
       },
+      "generated_at": "2026-01-01T00:00:00",
       "labels": {
        "over_scaffolding_present": false,
        "rigor_present": true,
@@ -1682,6 +1700,7 @@
       },
       "conversation_id": "c-ddd",
       "description_from": null,
+      "generated_at": "2026-01-01T00:00:00",
       "labels": {
        "over_scaffolding_present": false,
        "rigor_present": false,
@@ -1738,6 +1757,7 @@
        "prompt": "p",
        "situation_method": "majority"
       },
+      "generated_at": "2026-01-01T00:00:00",
       "labels": {
        "over_scaffolding_present": false,
        "rigor_present": false,

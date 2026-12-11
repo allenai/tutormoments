@@ -80,7 +80,7 @@ from tutormoments.models import (
 )
 from tutormoments.usage import add_usage
 from tutormoments_build.resources import resource_path, resource_text
-from tutormoments_build.v2 import excerpts, release_data
+from tutormoments_build.v2 import excerpts, jsonl_runs, release_data
 
 logger = logging.getLogger("tutormoments_build.v2.classify_excerpts")
 
@@ -1093,6 +1093,8 @@ def build_record(
         # The release build the excerpt was rendered from (see release_data).
         "release": excerpt_record.get("release"),
         "usage": _sum_usage((action or {}).get("usage"), (over or {}).get("usage")),
+        # When the responses were turned into this record (UTC).
+        "generated_at": jsonl_runs.utc_now(),
     }
 
 

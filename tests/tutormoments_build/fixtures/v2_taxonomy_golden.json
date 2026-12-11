@@ -1,7 +1,7 @@
 {
  "hashes": {
-  "1": "d978ccf7516e3df1ea93ecedd4f709c7ea02252bfef022cbdcc93e329ddbbeba",
-  "2": "6224021f620639b251aaa94d4eb67f25168f4c76d1efa5d3d97a3f37d5ce725a"
+  "1": "856e4e2a751a6414381956eda21a8a27441e80917a57f9d664a533ace2277984",
+  "2": "790ed1a92d33957c20815fa1fd339fde3e852ea9a995106e64911c132e52e891"
  },
  "latest": {
   "20": {
@@ -97,6 +97,7 @@
       "attempts": 0,
       "context_turns": "20",
       "conversation_id": "c-aaa",
+      "generated_at": "2026-01-01T00:00:00",
       "labels": {
        "rigor_present": false,
        "scaffolding_present": true
@@ -157,6 +158,7 @@
       "attempts": 0,
       "context_turns": "20",
       "conversation_id": "c-bbb",
+      "generated_at": "2026-01-01T00:00:00",
       "labels": {
        "rigor_present": true,
        "scaffolding_present": false
@@ -200,6 +202,7 @@
       "attempts": 0,
       "context_turns": "20",
       "conversation_id": "c-ccc",
+      "generated_at": "2026-01-01T00:00:00",
       "labels": {
        "rigor_present": true,
        "scaffolding_present": true
@@ -247,6 +250,7 @@
       "attempts": 0,
       "context_turns": "20",
       "conversation_id": "c-fff",
+      "generated_at": "2026-01-01T00:00:00",
       "labels": {
        "rigor_present": false,
        "scaffolding_present": false
@@ -285,6 +289,7 @@
       "attempts": 0,
       "context_turns": "20",
       "conversation_id": "c-ddd",
+      "generated_at": "2026-01-01T00:00:00",
       "labels": {
        "rigor_present": false,
        "scaffolding_present": true
@@ -321,6 +326,7 @@
       "attempts": 0,
       "context_turns": "20",
       "conversation_id": "c-eee",
+      "generated_at": "2026-01-01T00:00:00",
       "labels": {
        "rigor_present": true,
        "scaffolding_present": false
@@ -465,6 +471,7 @@
       "attempts": 0,
       "context_turns": "full",
       "conversation_id": "c-aaa",
+      "generated_at": "2026-01-01T00:00:00",
       "labels": {
        "rigor_present": false,
        "scaffolding_present": true
@@ -525,6 +532,7 @@
       "attempts": 0,
       "context_turns": "full",
       "conversation_id": "c-bbb",
+      "generated_at": "2026-01-01T00:00:00",
       "labels": {
        "rigor_present": true,
        "scaffolding_present": false
@@ -568,6 +576,7 @@
       "attempts": 0,
       "context_turns": "full",
       "conversation_id": "c-ccc",
+      "generated_at": "2026-01-01T00:00:00",
       "labels": {
        "rigor_present": true,
        "scaffolding_present": true
@@ -615,6 +624,7 @@
       "attempts": 0,
       "context_turns": "full",
       "conversation_id": "c-fff",
+      "generated_at": "2026-01-01T00:00:00",
       "labels": {
        "rigor_present": false,
        "scaffolding_present": false
@@ -653,6 +663,7 @@
       "attempts": 0,
       "context_turns": "full",
       "conversation_id": "c-ddd",
+      "generated_at": "2026-01-01T00:00:00",
       "labels": {
        "rigor_present": false,
        "scaffolding_present": true
@@ -689,6 +700,7 @@
       "attempts": 0,
       "context_turns": "full",
       "conversation_id": "c-eee",
+      "generated_at": "2026-01-01T00:00:00",
       "labels": {
        "rigor_present": true,
        "scaffolding_present": false

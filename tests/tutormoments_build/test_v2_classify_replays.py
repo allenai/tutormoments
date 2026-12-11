@@ -321,3 +321,15 @@ def test_stage_two_failures_are_retried_too(monkeypatch):
     )
     assert records[0]["over_scaffolding"]["over_scaffolding"] is False
     assert records[0]["attempts"] == {"action_direction": 1, "over_scaffolding": 2}
+
+
+def test_a_record_stamps_its_own_time_apart_from_the_replays(batches, monkeypatch):
+    """The replay and its classification are made at different times; both are kept."""
+    from tutormoments_build.v2 import jsonl_runs
+
+    monkeypatch.setattr(jsonl_runs, "utc_now", lambda: "2026-02-02T00:00:00")
+    replays = [{**r, "generated_at": "2026-01-01T00:00:00"} for r in REPLAYS]
+    records, _ = CR.classify(replays, CFG, PROMPTS, "r.jsonl")
+    for record in records:
+        assert record["generated_at"] == "2026-02-02T00:00:00"
+        assert record["replay"]["generated_at"] == "2026-01-01T00:00:00"

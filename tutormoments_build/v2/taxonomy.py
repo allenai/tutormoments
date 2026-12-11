@@ -58,6 +58,7 @@ from dataclasses import dataclass
 
 from tutormoments.logging_setup import logging_args_parent, setup_logging
 from tutormoments_build.resources import resource_text
+from tutormoments_build.v2 import jsonl_runs
 from tutormoments_build.v2.classify_excerpts import (
     DEFAULT_EXCERPT_DIR,
     DEFAULT_SPLITS,
@@ -411,6 +412,8 @@ def build_record(
         # The release build the excerpt was rendered from (see release_data).
         "release": excerpt_record.get("release"),
         "usage": (taxonomy or {}).get("usage", dict(ZERO_USAGE)),
+        # When the response was turned into this record (UTC).
+        "generated_at": jsonl_runs.utc_now(),
     }
 
 

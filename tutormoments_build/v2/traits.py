@@ -11,7 +11,6 @@ Personas are made once; reruns skip moments already in the file. See README.md,
 """
 
 import argparse
-import datetime
 import logging
 import random
 import sys
@@ -126,9 +125,7 @@ def build_record(
         "usage": usage,
         # The release build the moment and its transcript came from (release_data).
         "release": release,
-        "generated_at": datetime.datetime.now(datetime.timezone.utc).strftime(
-            "%Y-%m-%dT%H:%M:%S"
-        ),
+        "generated_at": jsonl_runs.utc_now(),
     }
 
 
