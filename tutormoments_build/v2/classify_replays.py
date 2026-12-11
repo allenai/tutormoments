@@ -187,6 +187,8 @@ def build_record(
         "description_from": description_from,
         "situation_type": replay.get("situation_type"),
         "labels": replay.get("labels"),
+        # The release build the replayed moment came from (see release_data).
+        "release": replay.get("release"),
         "usage": C._sum_usage((action or {}).get("usage"), (over or {}).get("usage")),
     }
 

@@ -7,15 +7,15 @@ from tutormoments_build.v2 import taxonomy as T
 
 
 def _adjudicator(
-    annotator_id,
+    annotator,
     scaffolding=(),
     rigor=(),
     *,
     throw_out=False,
-    revision=1,
     created_at="2026-01-01",
     other="",
 ):
+    """One release annotation entry (``annotations/<provider>.jsonl``)."""
     final = {
         "situation": {},
         "action": {
@@ -26,17 +26,16 @@ def _adjudicator(
         },
     }
     return {
-        "annotator_id": annotator_id,
+        "annotator": annotator,
         "role": "adjudicator",
-        "revision": revision,
         "created_at": created_at,
         "payload": {"meta": {"throw_out": throw_out}, "final": final},
     }
 
 
-def _selector(annotator_id):
+def _selector(annotator):
     payload = {"situation": {}, "action": {"scaffolding_strategies": ["hint"]}}
-    return {"annotator_id": annotator_id, "role": "selector", "payload": payload}
+    return {"annotator": annotator, "role": "selector", "payload": payload}
 
 
 def test_gold_aliases_collapse_onto_prompt_names():
@@ -65,21 +64,21 @@ def test_predicted_simpler_language_is_not_remapped():
 
 def test_gold_is_the_union_of_adjudicators_only():
     annotations = [
-        _selector("s"),
-        _adjudicator("a", scaffolding=["hint"], created_at="1"),
-        _adjudicator("b", rigor=["justify_explain"], created_at="2"),
+        _selector("A03"),
+        _adjudicator("A01", scaffolding=["hint"], created_at="1"),
+        _adjudicator("A02", rigor=["justify_explain"], created_at="2"),
     ]
-    gold = E.moment_gold(annotations, {"a": "A01", "b": "A02"})
+    gold = E.moment_gold(annotations)
     assert gold["actions"] == {"hint", "justify_explain"}
     assert gold["adjudicators"] == ["A01", "A02"]
 
 
 def test_free_text_other_is_kept_out_of_the_compared_gold():
     annotations = [
-        _adjudicator("a", scaffolding=["hint"], other="acted it out", created_at="1"),
-        _adjudicator("b", other="sang a song", created_at="2"),
+        _adjudicator("A01", scaffolding=["hint"], other="acted it out", created_at="1"),
+        _adjudicator("A02", other="sang a song", created_at="2"),
     ]
-    gold = E.moment_gold(annotations, {"a": "A01", "b": "A02"})
+    gold = E.moment_gold(annotations)
     assert gold["actions"] == {"hint"}
     assert gold["other"] == {
         "A01": {"scaffolding": "acted it out"},
@@ -92,28 +91,29 @@ def test_thrown_out_adjudicator_contributes_nothing():
         _adjudicator("a", scaffolding=["hint"]),
         _adjudicator("b", scaffolding=["co_solve"], throw_out=True),
     ]
-    assert E.moment_gold(annotations, {})["actions"] == {"hint"}
-    assert E.moment_gold([annotations[1]], {}) is None
+    assert E.moment_gold(annotations)["actions"] == {"hint"}
+    assert E.moment_gold([annotations[1]]) is None
 
 
-def test_load_gold_drops_staff_and_superseded_resaves(tmp_path):
+def test_load_gold_reads_release_rows_and_skips_no_key_moment_rows(tmp_path):
     rows = [
         {
             "source": "tutoring_provider_a",
             "moment": {"moment_id": "m1"},
             "annotations": [
-                _adjudicator("a", scaffolding=["hint"], revision=1),
-                _adjudicator("a", scaffolding=["co_solve"], revision=2),
-                _adjudicator("staff", rigor=["define_term"]),
+                _adjudicator("A01", scaffolding=["co_solve"]),
+                _adjudicator("A02", rigor=["define_term"]),
             ],
-        }
+        },
+        # A transcript with no key moments: no moment, nothing to score.
+        {"source": "tutoring_provider_a", "moment": None, "annotations": []},
     ]
-    path = tmp_path / "tutoring_provider_a_annotations.jsonl"
+    path = tmp_path / "tutoring_provider_a.jsonl"
     path.write_text("\n".join(json.dumps(r) for r in rows))
-    excluded = tmp_path / "excluded.json"
-    excluded.write_text(json.dumps(["staff"]))
-    gold = E.load_gold([str(path)], str(excluded), str(tmp_path / "none.json"))
-    assert gold["m1"]["actions"] == {"co_solve"}
+    gold = E.load_gold([str(path)])
+    assert set(gold) == {"m1"}
+    assert gold["m1"]["actions"] == {"co_solve", "define_term"}
+    assert gold["m1"]["adjudicators"] == ["A01", "A02"]
 
 
 def _pred(moment_id, actions, *, asked=True, parse_error=False, labels=None):
@@ -125,7 +125,7 @@ def _pred(moment_id, actions, *, asked=True, parse_error=False, labels=None):
         }
     return {
         "moment_id": moment_id,
-        "split": "iteration",
+        "split": "dev",
         "asked": asked,
         "action": "scaffold" if asked else None,
         "labels": labels or {"scaffolding_present": True, "rigor_present": True},
@@ -186,7 +186,7 @@ def test_gold_keeps_each_familys_union_apart():
         _adjudicator("a", scaffolding=["hint"], rigor=["define_term"], created_at="1"),
         _adjudicator("b", scaffolding=["co_solve"], created_at="2"),
     ]
-    gold = E.moment_gold(annotations, {})
+    gold = E.moment_gold(annotations)
     assert gold["by_family"] == {
         "scaffolding": {"hint", "co_solve"},
         "rigor": {"define_term"},
@@ -261,7 +261,7 @@ def _pass(role, scaffolding=(), rigor=(), *, sp=False, rp=False):
         "rigor_present": rp,
     }
     payload = {"meta": {}, "situation": {}, "action": action}
-    return {"annotator_id": role, "role": role, "payload": payload}
+    return {"annotator": role, "role": role, "payload": payload}
 
 
 def test_pass_pairs_compare_only_families_both_marked_present():
@@ -361,14 +361,14 @@ def _run_versions(tmp_path, monkeypatch, *extra):
     for version in _TEMPLATES:
         width_dir = tmp_path / "preds" / "m" / version / "20"
         width_dir.mkdir(parents=True)
-        (width_dir / "iteration.jsonl").write_text(json.dumps(record) + "\n")
+        (width_dir / "dev.jsonl").write_text(json.dumps(record) + "\n")
     monkeypatch.setattr(E, "load_template", lambda v=None: _TEMPLATES[v or "2"])
     out = tmp_path / "scores.json"
     argv = [
         "--pred-dir", str(tmp_path / "preds"),
         "--annotations", str(annotations),
         "--ground-truth-dir", str(tmp_path / "no_gt"),
-        "--splits", "iteration",
+        "--splits", "dev",
         "--json", str(out),
         *extra,
     ]  # fmt: skip

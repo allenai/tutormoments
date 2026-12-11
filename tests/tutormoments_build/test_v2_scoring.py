@@ -107,7 +107,7 @@ def test_gold_comes_from_ground_truth_and_must_agree():
 def test_main_reads_ground_truth_splits(tmp_path, capsys):
     gt = tmp_path / "gt"
     gt.mkdir()
-    (gt / "iteration.jsonl").write_text(
+    (gt / "dev.jsonl").write_text(
         json.dumps({"moment_id": "a", "situation_type": "rigor_only", "source": "p"})
         + "\n"
     )
@@ -398,7 +398,7 @@ def ground_truth(tmp_path):
     gt = tmp_path / "gt"
     gt.mkdir()
     write(
-        gt / "iteration.jsonl",
+        gt / "dev.jsonl",
         [
             {"moment_id": m, "situation_type": s, "source": "p"}
             for m, s in SITUATIONS.items()
@@ -468,8 +468,8 @@ def test_file_mixing_scorer_settings_is_rejected():
 
 def test_human_reference_joins_one_file_per_split(tmp_path):
     gt = ground_truth(tmp_path)
-    iteration = write(
-        tmp_path / "iteration.jsonl",
+    dev = write(
+        tmp_path / "dev.jsonl",
         [human("so1", True, False, asked=True, over=False)],
     )
     test = write(tmp_path / "test.jsonl", [human("ro1", False, True)])
@@ -480,7 +480,7 @@ def test_human_reference_joins_one_file_per_split(tmp_path):
     argv = [
         replays,
         "--human",
-        iteration,
+        dev,
         test,
         "--ground-truth",
         gt,
@@ -490,12 +490,12 @@ def test_human_reference_joins_one_file_per_split(tmp_path):
     assert scoring.main(argv) == 0
     result = json.loads(out.read_text())
     assert result["human_reference"]["decisions"]["n"] == 2
-    joined = result["decisions"][f"{iteration} + {test}"]
+    joined = result["decisions"][f"{dev} + {test}"]
     assert joined["scaffold_only"]["n"] == 1 and joined["rigor_only"]["n"] == 1
 
     dup = write(tmp_path / "dup.jsonl", [human("so1", True, False)])
     with pytest.raises(ValueError, match="more than one"):
-        scoring.main([replays, "--human", iteration, dup, "--ground-truth", gt])
+        scoring.main([replays, "--human", dev, dup, "--ground-truth", gt])
 
 
 def test_results_are_split_by_provider_and_combined(tmp_path):
@@ -503,7 +503,7 @@ def test_results_are_split_by_provider_and_combined(tmp_path):
     gt.mkdir()
     sources = {"so1": "tutoring_provider_a", "so2": "tutoring_provider_c"}
     write(
-        gt / "iteration.jsonl",
+        gt / "dev.jsonl",
         [
             {"moment_id": m, "situation_type": "scaffold_only", "source": sources[m]}
             for m in sources

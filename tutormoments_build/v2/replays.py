@@ -270,7 +270,10 @@ def replay_excerpts(moment: replay_data.ReplayMoment, rows: list[dict]) -> dict:
 
 
 def build_record(
-    moment: replay_data.ReplayMoment, result: dict, settings: dict
+    moment: replay_data.ReplayMoment,
+    result: dict,
+    settings: dict,
+    release: dict | None = None,
 ) -> dict:
     m = moment.moment
     rows = result["generated_rows"]
@@ -300,6 +303,8 @@ def build_record(
         "usage": result["usage"],
         "calls": result["calls"],
         "excerpts": replay_excerpts(moment, rows),
+        # The release build the moment and its transcript came from (release_data).
+        "release": release,
         "generated_at": datetime.datetime.now(datetime.timezone.utc).strftime(
             "%Y-%m-%dT%H:%M:%S"
         ),
@@ -399,7 +404,8 @@ def build_parser() -> argparse.ArgumentParser:
         "--slides",
         default=replay_data.DEFAULT_SLIDES,
         metavar="FILE",
-        help="Provider C lesson-slides file (slide text for the student context)",
+        help="Provider C transcripts whose `problems` carry the slide text "
+        "(for the student context)",
     )
     parser.add_argument("--traits", default=traits.DEFAULT_OUT, metavar="FILE")
     parser.add_argument("--out-dir", default=DEFAULT_OUT_DIR, metavar="DIR")
@@ -455,6 +461,9 @@ def main(argv: list[str] | None = None) -> int:
     tutor_prompts = replay_prompts.load_tutor_prompts(args.tutor_prompt_version)
     student_prompts = replay_prompts.load_student_prompts(args.student_prompt_version)
     moments, dropped = replay_data.load_moments(
+        args.ground_truth, args.transcripts, args.slides
+    )
+    release = replay_data.release_provenance(
         args.ground_truth, args.transcripts, args.slides
     )
     personas = traits.load_traits(args.traits) if args.turns > 1 else {}
@@ -555,7 +564,7 @@ def main(argv: list[str] | None = None) -> int:
                     else None
                 ),
             )
-            return build_record(moment, result, settings)
+            return build_record(moment, result, settings, release)
 
         written = jsonl_runs.run(
             todo, path, work, overwrite=args.overwrite, concurrency=args.concurrency

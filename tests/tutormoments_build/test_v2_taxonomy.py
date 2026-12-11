@@ -10,7 +10,7 @@ from tutormoments_build.v2.classify_excerpts import V2Spec
 CFG = V2Spec(model="m", provider="anthropic", thinking={}, poll_interval=1)
 
 
-def _excerpt(moment_id, *, scaffolding, rigor, post_cut_rows=2, split="iteration"):
+def _excerpt(moment_id, *, scaffolding, rigor, post_cut_rows=2, split="dev"):
     return {
         "moment_id": moment_id,
         "transcript_id": f"t-{moment_id}",
@@ -136,7 +136,7 @@ def test_parse_actions_flags_unknown_labels_and_failures():
 
 def test_classify_writes_every_moment_and_records_provenance(monkeypatch, prompt):
     excerpts = {
-        "iteration": [
+        "dev": [
             _excerpt("a", scaffolding=True, rigor=False),
             _excerpt("b", scaffolding=False, rigor=False),
         ]
@@ -149,7 +149,7 @@ def test_classify_writes_every_moment_and_records_provenance(monkeypatch, prompt
     }
     monkeypatch.setattr(C, "run_entries", lambda entries, cfg, **kw: raw)
     out, counts = T.classify(excerpts, CFG, prompt)
-    a, b = out["iteration"]
+    a, b = out["dev"]
 
     assert a["asked"] and a["action"] == "scaffold"
     assert a["taxonomy"]["actions"][0]["category"] == "hint"
@@ -165,7 +165,7 @@ def test_classify_writes_every_moment_and_records_provenance(monkeypatch, prompt
 
 
 def test_unparseable_replies_are_retried(monkeypatch, prompt):
-    excerpts = {"iteration": [_excerpt("a", scaffolding=True, rigor=False)]}
+    excerpts = {"dev": [_excerpt("a", scaffolding=True, rigor=False)]}
     usage = {"input_tokens": 5, "output_tokens": 2, "total_tokens": 7}
     replies = iter(
         [
@@ -181,7 +181,7 @@ def test_unparseable_replies_are_retried(monkeypatch, prompt):
 
     monkeypatch.setattr(C, "run_entries", run_entries)
     out, counts = T.classify(excerpts, CFG, prompt)
-    (a,) = out["iteration"]
+    (a,) = out["dev"]
     assert sent == ["v2_taxonomy", "v2_taxonomy_retry1"]
     assert a["attempts"] == 2
     assert a["taxonomy"]["actions"][0]["category"] == "hint"

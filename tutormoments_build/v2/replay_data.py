@@ -1,21 +1,24 @@
 """Loads the ground-truth moments that replays start from.
 
-Moments come from both splits and are found in the transcripts the same way
-`excerpts.py` finds them. Provider C moments also get the text of their
-session's slides. See README.md, "Replays".
+Moments come from both splits of the release build and are found in its
+transcripts the same way `excerpts.py` finds them. Provider C moments also get
+the text of their session's slides, which the release carries as `problem_text`
+on each of the transcript's `problems`. See README.md, "Replays".
 """
 
 import json
 import logging
+import os
 from collections import Counter
 from dataclasses import dataclass
 
 from tutormoments_build.annotation_viewer.transcripts import TranscriptIndex
-from tutormoments_build.v2 import excerpts
+from tutormoments_build.v2 import excerpts, release_data
 
 logger = logging.getLogger("tutormoments_build.v2.replay_data")
 
-DEFAULT_SLIDES = "data/v2_annotations/source/tutoring_provider_c_lesson_slides.jsonl"
+# Provider C's release transcripts: each session's `problems` carry the slide text.
+DEFAULT_SLIDES = release_data.build_path("transcripts", "tutoring_provider_c.jsonl")
 
 
 @dataclass(frozen=True)
@@ -53,13 +56,24 @@ def check_unique_ids(ground_truth: dict[str, list[dict]]) -> None:
 
 
 def load_slides(path: str = DEFAULT_SLIDES) -> dict[str, str]:
-    """Slide text by `slide_id`, from the lesson-slides file."""
-    slides = {}
+    """Slide text by `slide_id`, from the `problems` of provider C's transcripts.
+
+    A slide shown in several sessions is listed in each; the release says its
+    text is the same everywhere, and a disagreement stops the load. Slides
+    without a `problem_text` are left out.
+    """
+    slides: dict[str, str] = {}
     with open(path, encoding="utf-8") as fh:
         for line in fh:
-            if line.strip():
-                record = json.loads(line)
-                slides[str(record["slide_id"])] = record["problem_text"]
+            if not line.strip():
+                continue
+            for problem in json.loads(line).get("problems") or []:
+                text = problem.get("problem_text")
+                if not text:
+                    continue
+                slide_id = str(problem["slide_id"])
+                if slides.setdefault(slide_id, text) != text:
+                    raise ValueError(f"slide {slide_id} has two different texts")
     return slides
 
 
@@ -71,10 +85,41 @@ def with_slide_text(moment_id: str, problems: list[dict], slides: dict) -> list:
         if not text:
             raise ValueError(
                 f"moment {moment_id}: no text for slide {problem['slide_id']} "
-                "in the lesson-slides file"
+                "in the provider C transcripts"
             )
         out.append({**problem, "slide_text": text})
     return out
+
+
+def input_paths(
+    ground_truth_dir: str = excerpts.DEFAULT_GROUND_TRUTH_DIR,
+    transcripts_paths=excerpts.DEFAULT_TRANSCRIPTS,
+    slides_path: str | None = DEFAULT_SLIDES,
+) -> list[str]:
+    """The files `load_moments` reads with these arguments (each once)."""
+    paths = [
+        os.path.join(ground_truth_dir, f"{stem}.jsonl")
+        for stem in excerpts.SPLIT_STEMS
+        if os.path.exists(os.path.join(ground_truth_dir, f"{stem}.jsonl"))
+    ]
+    paths += [str(p) for p in transcripts_paths]
+    if slides_path and slides_path not in paths:
+        paths.append(slides_path)
+    return paths
+
+
+def release_provenance(
+    ground_truth_dir: str = excerpts.DEFAULT_GROUND_TRUTH_DIR,
+    transcripts_paths=excerpts.DEFAULT_TRANSCRIPTS,
+    slides_path: str | None = DEFAULT_SLIDES,
+) -> dict:
+    """The `release` block for outputs made from `load_moments`' inputs.
+
+    The build ID and the sha256 of every file read (see `release_data`).
+    """
+    return release_data.provenance(
+        input_paths(ground_truth_dir, transcripts_paths, slides_path)
+    )
 
 
 def load_moments(
@@ -86,6 +131,9 @@ def load_moments(
 
     Pass `slides_path=None` to skip the slide text (personas don't use it).
     """
+    release_data.require_local(
+        [ground_truth_dir, *transcripts_paths, *([slides_path] if slides_path else [])]
+    )
     slides = load_slides(slides_path) if slides_path else None
     ground_truth = excerpts.load_ground_truth(ground_truth_dir)
     check_unique_ids(ground_truth)

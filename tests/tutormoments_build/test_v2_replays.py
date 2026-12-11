@@ -1,5 +1,6 @@
 """Tests for replays: what each side sees, the turn loop, records and output paths."""
 
+import json
 import threading
 from types import SimpleNamespace
 
@@ -11,6 +12,15 @@ from tutormoments_build.v2 import excerpts
 from tutormoments_build.v2 import replay_data as RD
 from tutormoments_build.v2 import replay_prompts as RP
 from tutormoments_build.v2 import replays as R
+
+
+RELEASE = {"build_id": "b1", "pinned": True, "files": {"benchmark/dev.jsonl": "0" * 64}}
+
+
+@pytest.fixture(autouse=True)
+def _release(monkeypatch):
+    """CLI runs hash the release build's files, which the tests do not have."""
+    monkeypatch.setattr(RD, "release_provenance", lambda *a, **k: RELEASE)
 
 
 def _row(index, turn, role, text):
@@ -152,13 +162,19 @@ def test_non_consecutive_years_are_listed_not_ranged():
     assert R.student_context(_moment(problems=problems)).startswith("Years 3, 5.\n")
 
 
+def _transcript(*problems):
+    return json.dumps({"transcript_id": "t", "problems": list(problems)}) + "\n"
+
+
 def test_slide_text_is_joined_on_slide_id_and_a_missing_slide_stops_the_load(
     tmp_path,
 ):
-    path = tmp_path / "slides.jsonl"
+    """Slide text comes from the `problems` of provider C's release transcripts."""
+    path = tmp_path / "tutoring_provider_c.jsonl"
     path.write_text(
-        '{"slide_id": "11", "problem_text": " the slide "}\n'
-        '{"slide_id": "12", "problem_text": ""}\n'
+        _transcript({"slide_id": 11, "problem_text": " the slide "}, {"slide_id": 12})
+        # The same slide in another session: listed again, same text.
+        + _transcript({"slide_id": 11, "problem_text": " the slide "})
     )
     slides = RD.load_slides(str(path))
     problems = [{"slide_id": 11, "objective": "a", "year": 3}]
@@ -166,6 +182,16 @@ def test_slide_text_is_joined_on_slide_id_and_a_missing_slide_stops_the_load(
     for missing in (12, 99):  # empty text, and not in the file at all
         with pytest.raises(ValueError, match=f"slide {missing}"):
             RD.with_slide_text("m", [{"slide_id": missing}], slides)
+
+
+def test_a_slide_with_two_different_texts_stops_the_load(tmp_path):
+    path = tmp_path / "tutoring_provider_c.jsonl"
+    path.write_text(
+        _transcript({"slide_id": 11, "problem_text": "one"})
+        + _transcript({"slide_id": 11, "problem_text": "two"})
+    )
+    with pytest.raises(ValueError, match="slide 11 has two different texts"):
+        RD.load_slides(str(path))
 
 
 def test_provider_a_gets_no_context():
@@ -374,3 +400,16 @@ def test_a_failed_moment_makes_the_run_exit_nonzero(monkeypatch, tmp_path, capsy
     argv = ["--tutor", "gemini-4-argon", "--out-dir", str(tmp_path)]
     assert R.main(argv) == 1
     assert "1 moment(s) failed" in capsys.readouterr().err
+
+
+def test_a_written_replay_records_the_release_build(monkeypatch, tmp_path):
+    import tutormoments.client
+
+    monkeypatch.setattr(RD, "load_moments", lambda *a, **k: ([_moment()], {}))
+    monkeypatch.setattr(tutormoments.client, "get_client", lambda *a, **k: object())
+    result = _replay(_moment(), 1, ScriptedClient("t1"))
+    monkeypatch.setattr(R, "replay", lambda moment, **k: result)
+    assert R.main(["--tutor", "gemini-4-argon", "--out-dir", str(tmp_path)]) == 0
+    [path] = tmp_path.rglob("*.jsonl")
+    [record] = [json.loads(line) for line in path.read_text().splitlines()]
+    assert record["release"] == RELEASE

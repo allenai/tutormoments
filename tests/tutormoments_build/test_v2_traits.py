@@ -65,11 +65,11 @@ def test_prefix_is_dialogue_through_the_cut_turn():
 
 
 def test_ids_must_be_unique_across_splits():
-    gt = {"iteration": [{"moment_id": "a"}], "test": [{"moment_id": "a"}]}
-    with pytest.raises(ValueError, match="appears in both 'iteration' and 'test'"):
+    gt = {"dev": [{"moment_id": "a"}], "test": [{"moment_id": "a"}]}
+    with pytest.raises(ValueError, match="appears in both 'dev' and 'test'"):
         RD.check_unique_ids(gt)
     RD.check_unique_ids(
-        {"iteration": [{"moment_id": "a"}], "test": [{"moment_id": "b"}]}
+        {"dev": [{"moment_id": "a"}], "test": [{"moment_id": "b"}]}
     )
 
 
@@ -94,9 +94,13 @@ def test_generate_writes_records_and_resumes(tmp_path):
     out = str(tmp_path / "traits.jsonl")
     client = FakeClient()
 
-    first = T.generate([_moment("m1")], out, client=client, spec=SPEC)
+    release = {"build_id": "b1", "pinned": True, "files": {}}
+    first = T.generate(
+        [_moment("m1")], out, client=client, spec=SPEC, release=release
+    )
     assert [r["moment_id"] for r in first] == ["m1"]
     record = T.load_traits(out)["m1"]
+    assert record["release"] == release
     assert record["generator_model"] == "gemini-4-argon"
     assert record["thinking"] == SPEC.thinking
     assert record["trait_mode"] == "joined-3"

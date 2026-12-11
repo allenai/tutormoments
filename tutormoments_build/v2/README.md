@@ -1,19 +1,19 @@
 ### Getting the data: the release build
 
-The research scripts read a v2 release build: the benchmark labels (`benchmark/dev.jsonl`, `benchmark/test.jsonl`) and transcripts (`transcripts/<provider>.jsonl`). Which build is pinned in `release.json` beside this README. Fetch it from the `tutormoments` root:
+The research scripts read a v2 release build: the benchmark labels (`benchmark/dev.jsonl`, `benchmark/test.jsonl`), transcripts (`transcripts/<provider>.jsonl`) and, for `evaluate_taxonomy`, annotations (`annotations/<provider>.jsonl`). Which build is pinned in `release.json` beside this README. Fetch it from the `tutormoments` root:
 
 ```
 export TUTORMOMENTS_RELEASE_ROOT=s3://<bucket>
 tutormoments-build release pull
 ```
 
-This puts the build in `temp/release/builds/<build_id>/`. Every file is checked against the build's manifest, and the manifest against the hash in `release.json`. Files a local build already has are hard-linked, not downloaded again. `--prune` deletes other local builds, and `--only benchmark/ transcripts/` fetches just what these scripts read.
+This puts the build in `temp/release/builds/<build_id>/`. Every file is checked against the build's manifest, and the manifest against the hash in `release.json`. Files a local build already has are hard-linked, not downloaded again. `--prune` deletes other local builds, and `--only benchmark/ transcripts/ annotations/` fetches just what these scripts read.
 
 - **New builds.** Moving to a new build is a PR that changes `release.json`. After pulling that change, the scripts stop with a message to run `release pull` until you've fetched the build.
 - **Trying a build before its PR.** Point `TUTORMOMENTS_V2_RELEASE` at its folder. Outputs record that it wasn't the pinned build.
-- **What every output records.** Excerpts and predictions carry a `release` block: the build ID, whether it is the pinned build, and the sha256 of each input read.
+- **What every output records.** Excerpts, predictions, taxonomy labels, personas, replays and replay classifications carry a `release` block: the build ID, whether it is the pinned build, and the sha256 of each input read.
 
-The splits are `dev` and `test`. `iteration` is retired: regenerate old excerpts, and rename old prediction files from `iteration.jsonl` to `dev.jsonl` (or regenerate them).
+The splits are `dev` and `test`. `iteration` is retired: regenerate old excerpts, and rename old prediction and taxonomy files from `iteration.jsonl` to `dev.jsonl` (or regenerate them).
 
 `build_ground_truth`, `splits`, `adjudicator_agreement` and `decompose_situation` still read the raw annotation exports for now (`data/v2_annotations/source/<provider>_annotations.jsonl` and `annotator_labels.json`). `classify_excerpts` reads the student-state facets from `data/ground_truth/student_state.jsonl`.
 
@@ -60,7 +60,7 @@ Prints the scores. Add `--json FILE` to also write them as JSON.
 
 #### 1. Student personas
 
-Generated once per moment from the pre-cut dialogue and frozen in `data/ground_truth/v2_student_traits.jsonl`. Only needed when the student speaks (`--turns` above 1). Resumable. 
+Generated once per moment from the pre-cut dialogue and frozen in `outputs/v2_replays/student_traits.jsonl`, beside the replays. Only needed when the student speaks (`--turns` above 1). Resumable. 
 
 ```
 python -m tutormoments_build.v2.traits --dry-run
@@ -74,7 +74,7 @@ python -m tutormoments_build.v2.traits
 
 - **The tutor sees** the whole transcript up to and including the cut row (no cut marker).
 - **The student also sees** the real post-cut turns through the moment's end, as a reference to imitate.
-- **Both see the student context.** Provider C: the session's year(s) and each learning objective with its slides' text underneath, in slide order (from `data/v2_annotations/source/tutoring_provider_c_lesson_slides.jsonl`, `--slides`). Provider A: empty, since there's no such information.
+- **Both see the student context.** Provider C: the session's year(s) and each learning objective with its slides' text underneath, in slide order (the `problem_text` of each of the session's `problems` in the release's `transcripts/tutoring_provider_c.jsonl`, `--slides`). Provider A: empty, since there's no such information.
 - **Prompts:** `tutormoments_build/prompts/v2/{tutor,student}/<version>/`.
 - Resumable
 
@@ -138,6 +138,6 @@ Other metrics:
 
 ```
 python -m tutormoments_build.v2.scoring <classification.jsonl> --taxonomy <taxonomy.jsonl> \
-    --human outputs/v2_predictions/gemini-4-argon/9/20/{iteration,test}.jsonl \
-    --human-taxonomy outputs/v2_taxonomy/claude-opus-5-5/2/20/{iteration,test}.jsonl
+    --human outputs/v2_predictions/gemini-4-argon/9/20/{dev,test}.jsonl \
+    --human-taxonomy outputs/v2_taxonomy/claude-opus-5-5/2/20/{dev,test}.jsonl
 ```

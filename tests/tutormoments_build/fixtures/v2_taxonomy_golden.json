@@ -1,7 +1,7 @@
 {
  "hashes": {
-  "1": "970c4fa7457b70ff71680aba5fdc402c19b9dbadd90b6c4d53198c148fab2734",
-  "2": "c4c9510044b7808ed7243c24fec9885e91fae9684507d07aada08cfa37c5bda3"
+  "1": "d978ccf7516e3df1ea93ecedd4f709c7ea02252bfef022cbdcc93e329ddbbeba",
+  "2": "6224021f620639b251aaa94d4eb67f25168f4c76d1efa5d3d97a3f37d5ce725a"
  },
  "latest": {
   "20": {
@@ -90,7 +90,7 @@
     }
    ],
    "records": {
-    "iteration": [
+    "dev": [
      {
       "action": "scaffold",
       "asked": true,
@@ -109,9 +109,10 @@
       "prompt_sha256": "814b7ffe248e913906714dae2e2ddc753e440a1b879a8a9d08e89d095b41cfff",
       "prompt_version": "2",
       "provider": "anthropic",
+      "release": null,
       "situation_type": "scaffold_only",
       "skipped": null,
-      "split": "iteration",
+      "split": "dev",
       "taxonomy": {
        "actions": [
         {
@@ -168,9 +169,10 @@
       "prompt_sha256": "814b7ffe248e913906714dae2e2ddc753e440a1b879a8a9d08e89d095b41cfff",
       "prompt_version": "2",
       "provider": "anthropic",
+      "release": null,
       "situation_type": "rigor_maj",
       "skipped": null,
-      "split": "iteration",
+      "split": "dev",
       "taxonomy": {
        "actions": null,
        "error": null,
@@ -210,9 +212,10 @@
       "prompt_sha256": "814b7ffe248e913906714dae2e2ddc753e440a1b879a8a9d08e89d095b41cfff",
       "prompt_version": "2",
       "provider": "anthropic",
+      "release": null,
       "situation_type": "fifty_fifty",
       "skipped": null,
-      "split": "iteration",
+      "split": "dev",
       "taxonomy": {
        "actions": null,
        "error": "overloaded",
@@ -256,9 +259,10 @@
       "prompt_sha256": "814b7ffe248e913906714dae2e2ddc753e440a1b879a8a9d08e89d095b41cfff",
       "prompt_version": "2",
       "provider": "anthropic",
+      "release": null,
       "situation_type": "rigor_only",
       "skipped": "gold_marks_neither",
-      "split": "iteration",
+      "split": "dev",
       "taxonomy": null,
       "thinking": {
        "effort": "high",
@@ -293,6 +297,7 @@
       "prompt_sha256": "814b7ffe248e913906714dae2e2ddc753e440a1b879a8a9d08e89d095b41cfff",
       "prompt_version": "2",
       "provider": "anthropic",
+      "release": null,
       "situation_type": "scaffold_maj",
       "skipped": "no_post_cut_content",
       "split": "test",
@@ -328,6 +333,7 @@
       "prompt_sha256": "814b7ffe248e913906714dae2e2ddc753e440a1b879a8a9d08e89d095b41cfff",
       "prompt_version": "2",
       "provider": "anthropic",
+      "release": null,
       "situation_type": "rigor_only",
       "skipped": null,
       "split": "test",
@@ -452,7 +458,7 @@
     }
    ],
    "records": {
-    "iteration": [
+    "dev": [
      {
       "action": "scaffold",
       "asked": true,
@@ -471,9 +477,10 @@
       "prompt_sha256": "814b7ffe248e913906714dae2e2ddc753e440a1b879a8a9d08e89d095b41cfff",
       "prompt_version": "2",
       "provider": "anthropic",
+      "release": null,
       "situation_type": "scaffold_only",
       "skipped": null,
-      "split": "iteration",
+      "split": "dev",
       "taxonomy": {
        "actions": [
         {
@@ -530,9 +537,10 @@
       "prompt_sha256": "814b7ffe248e913906714dae2e2ddc753e440a1b879a8a9d08e89d095b41cfff",
       "prompt_version": "2",
       "provider": "anthropic",
+      "release": null,
       "situation_type": "rigor_maj",
       "skipped": null,
-      "split": "iteration",
+      "split": "dev",
       "taxonomy": {
        "actions": null,
        "error": null,
@@ -572,9 +580,10 @@
       "prompt_sha256": "814b7ffe248e913906714dae2e2ddc753e440a1b879a8a9d08e89d095b41cfff",
       "prompt_version": "2",
       "provider": "anthropic",
+      "release": null,
       "situation_type": "fifty_fifty",
       "skipped": null,
-      "split": "iteration",
+      "split": "dev",
       "taxonomy": {
        "actions": null,
        "error": "overloaded",
@@ -618,9 +627,10 @@
       "prompt_sha256": "814b7ffe248e913906714dae2e2ddc753e440a1b879a8a9d08e89d095b41cfff",
       "prompt_version": "2",
       "provider": "anthropic",
+      "release": null,
       "situation_type": "rigor_only",
       "skipped": "gold_marks_neither",
-      "split": "iteration",
+      "split": "dev",
       "taxonomy": null,
       "thinking": {
        "effort": "high",
@@ -655,6 +665,7 @@
       "prompt_sha256": "814b7ffe248e913906714dae2e2ddc753e440a1b879a8a9d08e89d095b41cfff",
       "prompt_version": "2",
       "provider": "anthropic",
+      "release": null,
       "situation_type": "scaffold_maj",
       "skipped": "no_post_cut_content",
       "split": "test",
@@ -690,6 +701,7 @@
       "prompt_sha256": "814b7ffe248e913906714dae2e2ddc753e440a1b879a8a9d08e89d095b41cfff",
       "prompt_version": "2",
       "provider": "anthropic",
+      "release": null,
       "situation_type": "rigor_only",
       "skipped": null,
       "split": "test",

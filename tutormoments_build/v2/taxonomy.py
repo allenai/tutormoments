@@ -30,7 +30,7 @@ the same way (``v2`` block, ``v2.models``, or a ``benchmark_models`` arm).
 Predictions go to ``<out-dir>/<model>/<prompt-version>/<width>/<split>.jsonl``:
 a prompt edit changes what the labels mean, so rounds made with different
 versions never share a file. Existing files are
-only replaced with ``--overwrite``. Only the ``iteration`` split runs by default.
+only replaced with ``--overwrite``. Only the ``dev`` split runs by default.
 
 Usage::
 
@@ -408,6 +408,8 @@ def build_record(
         "attempts": (attempts or {}).get(f"{ENTRY_PREFIX}__{moment_id}", 0),
         "taxonomy": taxonomy,
         "labels": excerpt_record.get("labels"),
+        # The release build the excerpt was rendered from (see release_data).
+        "release": excerpt_record.get("release"),
         "usage": (taxonomy or {}).get("usage", dict(ZERO_USAGE)),
     }
 

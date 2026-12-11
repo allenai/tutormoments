@@ -47,11 +47,11 @@ def _record(moment_id, split, scaffolding, rigor, situation, post_cut_rows=2):
 
 
 RECORDS = {
-    "iteration": [
-        _record("aaa", "iteration", True, False, "scaffold_only"),
-        _record("bbb", "iteration", False, True, "rigor_maj"),
-        _record("ccc", "iteration", True, True, "fifty_fifty"),
-        _record("fff", "iteration", False, False, "rigor_only"),
+    "dev": [
+        _record("aaa", "dev", True, False, "scaffold_only"),
+        _record("bbb", "dev", False, True, "rigor_maj"),
+        _record("ccc", "dev", True, True, "fifty_fifty"),
+        _record("fff", "dev", False, False, "rigor_only"),
     ],
     "test": [
         _record("ddd", "test", True, False, "scaffold_maj", post_cut_rows=0),

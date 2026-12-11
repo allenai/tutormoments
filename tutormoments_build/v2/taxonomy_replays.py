@@ -152,6 +152,8 @@ def build_record(
         "labels": record.get("labels"),
         "post_cut_rows": record.get("post_cut_rows"),
         "post_cut_dialogue_rows": record.get("post_cut_dialogue_rows"),
+        # The release build the replayed moment came from (see release_data).
+        "release": classification.get("release"),
         "usage": (taxonomy or {}).get("usage", dict(C.ZERO_USAGE)),
     }
 

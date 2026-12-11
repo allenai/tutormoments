@@ -168,7 +168,7 @@ def test_dry_run_passes_through_and_does_not_score(tmp_path, monkeypatch):
 def test_human_reference_is_both_splits_at_the_scorer_settings():
     decisions, actions = replay_pipeline.human_reference()
     scorer = classify_replays.scorer_spec().model
-    assert [d.split("/")[-1] for d in decisions] == ["iteration.jsonl", "test.jsonl"]
+    assert [d.split("/")[-1] for d in decisions] == ["dev.jsonl", "test.jsonl"]
     assert all(f"/{scorer}/" in d and "/20/" in d for d in decisions)
     assert all("/20/" in a for a in actions)
 

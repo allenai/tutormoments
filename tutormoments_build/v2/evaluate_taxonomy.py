@@ -25,13 +25,13 @@ checks whether errors cluster there. The count is the record's
 ``post_cut_dialogue_rows`` (dialogue turns only, screen activity not counted); a
 record without it cannot be placed and is counted and left out of the block.
 
-Gold is read from the annotation exports (``DEFAULT_ANNOTATIONS_FILES``), using
-the adjudicators only. Each adjudicator's ``final.action`` carries
-``scaffolding_strategies`` and ``rigor_strategies`` lists; a moment's gold set is
-the union over its adjudicators. Staff and superseded re-saves are dropped as in
-the ground-truth build, and an adjudicator who threw the moment out or left the
-action section blank contributes nothing. A moment no adjudicator answered has
-no gold.
+Gold is read from the release build's ``annotations/<provider>.jsonl``
+(``DEFAULT_ANNOTATIONS_FILES``), using the adjudicators only. Each adjudicator's
+``final.action`` carries ``scaffolding_strategies`` and ``rigor_strategies``
+lists; a moment's gold set is the union over its adjudicators. The release
+already labels annotators, keeps only each one's last save per role and drops
+retracted moments. An adjudicator who threw the moment out or left the action
+section blank contributes nothing. A moment no adjudicator answered has no gold.
 
 Gold names are mapped onto the prompt's (``GOLD_ALIASES``): ``re_explain`` and
 ``re_explain_procedure`` collapse into ``re_explain``,
@@ -63,7 +63,7 @@ Usage::
 
     python -m tutormoments_build.v2.evaluate_taxonomy
     python -m tutormoments_build.v2.evaluate_taxonomy --model claude-opus-5
-    python -m tutormoments_build.v2.evaluate_taxonomy --splits iteration test
+    python -m tutormoments_build.v2.evaluate_taxonomy --splits dev test
     python -m tutormoments_build.v2.evaluate_taxonomy --json scores.json
     python -m tutormoments_build.v2.evaluate_taxonomy --prompt-version 1
     python -m tutormoments_build.v2.evaluate_taxonomy --short-turns 3
@@ -83,17 +83,8 @@ import sys
 from collections import Counter
 
 from tutormoments.logging_setup import logging_args_parent, setup_logging
-from tutormoments_build.v2.build_ground_truth import (
-    DEFAULT_ANNOTATOR_LABELS,
-    DEFAULT_EXCLUDED_ANNOTATORS,
-    adjudications,
-    annotator_label,
-    answered_payload,
-    latest_annotations,
-    load_annotator_labels,
-    load_excluded_annotators,
-    read_rows,
-)
+from tutormoments_build.v2 import excerpts, release_data
+from tutormoments_build.v2.build_ground_truth import adjudications, answered_payload
 from tutormoments_build.v2.classify_excerpts import DEFAULT_SPLITS
 from tutormoments_build.v2.evaluate_scorer import (
     SHORT_POST_CUT_TURNS,
@@ -102,7 +93,6 @@ from tutormoments_build.v2.evaluate_scorer import (
     read_ground_truth,
     short_records,
 )
-from tutormoments_build.v2.splits import DEFAULT_ANNOTATIONS_FILES
 from tutormoments_build.v2.taxonomy import (
     ACTION_WORDING,
     DEFAULT_OUT_DIR,
@@ -113,7 +103,12 @@ from tutormoments_build.v2.taxonomy import (
 
 logger = logging.getLogger("tutormoments_build.v2.evaluate_taxonomy")
 
-DEFAULT_GROUND_TRUTH_DIR = "data/ground_truth"
+DEFAULT_GROUND_TRUTH_DIR = excerpts.DEFAULT_GROUND_TRUTH_DIR
+# The release build's annotations, one file per provider.
+DEFAULT_ANNOTATIONS_FILES = tuple(
+    release_data.build_path("annotations", f"{provider}.jsonl")
+    for provider in ("tutoring_provider_a", "tutoring_provider_c")
+)
 
 # Gold strategy name -> the prompt's category name. Gold only: predictions are
 # not remapped. Keep prompts/v2/classify_action/README.md in sync.
@@ -197,17 +192,16 @@ def annotation_actions(annotation: dict) -> dict | None:
     }
 
 
-def moment_gold(annotations: list[dict], labels: dict[str, str]) -> dict | None:
+def moment_gold(annotations: list[dict]) -> dict | None:
     """The union of a moment's answered adjudicators' labels, or None if none.
 
-    ``annotations`` must already be staff-filtered and re-save-collapsed
-    (``latest_annotations``).
+    ``annotations`` are a release row's entries: one per annotator and role.
     """
     answered = []
     for annotation in adjudications(annotations):
         found = annotation_actions(annotation)
         if found is not None:
-            answered.append((annotator_label(annotation, labels), found))
+            answered.append((annotation["annotator"], found))
     if not answered:
         return None
     return {
@@ -228,43 +222,38 @@ def moment_gold(annotations: list[dict], labels: dict[str, str]) -> dict | None:
     }
 
 
-def load_annotations(
-    annotations_paths=DEFAULT_ANNOTATIONS_FILES,
-    excluded_path: str = DEFAULT_EXCLUDED_ANNOTATORS,
-) -> dict[str, list[dict]]:
-    """Return {moment_id: annotations}, staff dropped and re-saves collapsed."""
-    excluded = load_excluded_annotators(excluded_path)
-    return {
-        row["moment"]["moment_id"]: latest_annotations(
-            row.get("annotations") or [], excluded
-        )
-        for row in read_rows(list(annotations_paths))
-        if "moment" in row
-    }
+def load_annotations(annotations_paths=DEFAULT_ANNOTATIONS_FILES) -> dict[str, list[dict]]:
+    """Return {moment_id: annotations} from release annotation files.
+
+    Rows recording a transcript with no key moments carry no moment and are
+    skipped.
+    """
+    release_data.require_local(annotations_paths)
+    out: dict[str, list[dict]] = {}
+    for path in annotations_paths:
+        with open(path, encoding="utf-8") as fh:
+            for line in fh:
+                if not line.strip():
+                    continue
+                row = json.loads(line)
+                if row.get("moment"):
+                    out[row["moment"]["moment_id"]] = row.get("annotations") or []
+    return out
 
 
-def gold_by_moment(
-    annotations: dict[str, list[dict]], labels: dict[str, str]
-) -> dict[str, dict]:
+def gold_by_moment(annotations: dict[str, list[dict]]) -> dict[str, dict]:
     """Return {moment_id: gold record} for every moment an adjudicator answered."""
     out: dict[str, dict] = {}
     for moment_id, moment_annotations in annotations.items():
-        gold = moment_gold(moment_annotations, labels)
+        gold = moment_gold(moment_annotations)
         if gold is not None:
             out[moment_id] = gold
     return out
 
 
-def load_gold(
-    annotations_paths=DEFAULT_ANNOTATIONS_FILES,
-    excluded_path: str = DEFAULT_EXCLUDED_ANNOTATORS,
-    labels_path: str = DEFAULT_ANNOTATOR_LABELS,
-) -> dict[str, dict]:
+def load_gold(annotations_paths=DEFAULT_ANNOTATIONS_FILES) -> dict[str, dict]:
     """Return {moment_id: gold record} for every moment an adjudicator answered."""
-    return gold_by_moment(
-        load_annotations(annotations_paths, excluded_path),
-        load_annotator_labels(labels_path),
-    )
+    return gold_by_moment(load_annotations(annotations_paths))
 
 
 # ===========================================================================
@@ -829,12 +818,14 @@ def main(argv: list[str] | None = None) -> int:
     # The passes have no prompt version; score them in the newest one's terms.
     pass_categories = parse_categories(load_template())
     annotations = load_annotations(args.annotations)
-    gold = gold_by_moment(annotations, load_annotator_labels(DEFAULT_ANNOTATOR_LABELS))
+    gold = gold_by_moment(annotations)
 
     results = []
+    read = list(args.annotations)
     for split in args.splits:
         ground_truth = read_ground_truth(args.ground_truth_dir, split)
         if ground_truth is not None:
+            read.append(os.path.join(args.ground_truth_dir, f"{split}.jsonl"))
             passes = {
                 "kind": "passes",
                 "split": split,
@@ -877,6 +868,12 @@ def main(argv: list[str] | None = None) -> int:
             args.pred_dir,
         )
         return 1
+
+    # The release build the gold came from (see release_data), on every result.
+    release = release_data.provenance(read)
+    print(f"release build: {release['build_id']}")
+    for result in results:
+        result["release"] = release
 
     if args.json_out:
         with open(args.json_out, "w", encoding="utf-8") as fh:

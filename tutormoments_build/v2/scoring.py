@@ -1,7 +1,7 @@
 """Scores replay classifications: did the LM tutor make the move the moment called for?
 
 Reads one or more `classify_replays.py` output files and joins each record to
-its gold `situation_type` in `data/ground_truth/{iteration,test}.jsonl`.
+its gold `situation_type` in the release build's `benchmark/{dev,test}.jsonl`.
 
 Metrics (each a % of moments in its situation set):
 

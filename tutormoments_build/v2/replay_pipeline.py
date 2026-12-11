@@ -47,7 +47,7 @@ from tutormoments_build.v2 import (
 )
 from tutormoments_build.v2 import taxonomy as T
 
-SPLITS = ("iteration", "test")
+SPLITS = C.SPLIT_STEMS
 
 
 @dataclass(frozen=True)

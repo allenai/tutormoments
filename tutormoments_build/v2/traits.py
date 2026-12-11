@@ -27,7 +27,8 @@ from tutormoments_build.v2 import excerpts, jsonl_runs, replay_config, replay_da
 
 logger = logging.getLogger("tutormoments_build.v2.traits")
 
-DEFAULT_OUT = "data/ground_truth/v2_student_traits.jsonl"
+# Beside the replays that read them (replays.DEFAULT_OUT_DIR).
+DEFAULT_OUT = "outputs/v2_replays/student_traits.jsonl"
 
 
 class UsageRecordingAdapter:
@@ -108,7 +109,9 @@ def generate_persona(
     return persona.strip(), adapter.usage, adapter.calls, generator.raw_outputs
 
 
-def build_record(moment, persona, usage, calls, raw, spec, trait_mode) -> dict:
+def build_record(
+    moment, persona, usage, calls, raw, spec, trait_mode, release=None
+) -> dict:
     return {
         "moment_id": moment.moment_id,
         "transcript_id": moment.moment["transcript_id"],
@@ -121,6 +124,8 @@ def build_record(moment, persona, usage, calls, raw, spec, trait_mode) -> dict:
         "thinking": spec.thinking,
         "calls": calls,
         "usage": usage,
+        # The release build the moment and its transcript came from (release_data).
+        "release": release,
         "generated_at": datetime.datetime.now(datetime.timezone.utc).strftime(
             "%Y-%m-%dT%H:%M:%S"
         ),
@@ -152,6 +157,7 @@ def generate(
     overwrite: bool = False,
     concurrency: int = 4,
     trait_mode: str = DEFAULT_TRAIT_MODE,
+    release: dict | None = None,
 ) -> list[dict]:
     """Generate personas for moments not yet in `out_path`, saving each as it's made.
 
@@ -163,7 +169,9 @@ def generate(
         persona, usage, calls, raw = generate_persona(
             prefix, client, spec.thinking, trait_mode
         )
-        return build_record(moment, persona, usage, calls, raw, spec, trait_mode)
+        return build_record(
+            moment, persona, usage, calls, raw, spec, trait_mode, release
+        )
 
     return jsonl_runs.run(
         moments, out_path, one, overwrite=overwrite, concurrency=concurrency
@@ -265,6 +273,9 @@ def main(argv: list[str] | None = None) -> int:
         spec=spec,
         overwrite=args.overwrite,
         concurrency=args.concurrency,
+        release=replay_data.release_provenance(
+            args.ground_truth, args.transcripts, slides_path=None
+        ),
     )
     usage: dict = {}
     for record in written:
