@@ -304,8 +304,6 @@ class ModelClient:
         path (tutor/student turns) streams; the scorer, taxonomy and
         ground-truth paths stay non-streamed so their behaviour is unchanged.
         """
-        from tutormoments.config import get_retry_config
-
         if output_schema is not None and self.provider != "anthropic":
             raise ValueError(
                 "output_schema is only supported on the anthropic provider"
@@ -317,71 +315,127 @@ class ModelClient:
         if max_tokens <= 0:
             max_tokens = MAX_OUTPUT_TOKENS.get(self.provider, 8192)
 
+        def attempt():
+            if self.provider == "gemini":
+                return self._generate_gemini(
+                    prompt,
+                    json_mode,
+                    max_tokens,
+                    timeout,
+                    wire,
+                    images,
+                    cacheable_prefix=cacheable_prefix,
+                    stream=stream,
+                )
+            if self.provider == "openai":
+                return self._generate_openai(
+                    prompt,
+                    json_mode,
+                    max_tokens,
+                    timeout,
+                    wire,
+                    images=images,
+                    cacheable_prefix=cacheable_prefix,
+                    stream=stream,
+                )
+            if self.provider == "anthropic":
+                return self._generate_anthropic(
+                    prompt,
+                    json_mode,
+                    max_tokens,
+                    timeout,
+                    wire,
+                    images=images,
+                    enable_cache=enable_cache,
+                    output_schema=output_schema,
+                    cacheable_prefix=cacheable_prefix,
+                    stream=stream,
+                )
+            if self.provider == "together":
+                return self._generate_together(
+                    prompt,
+                    json_mode,
+                    max_tokens,
+                    timeout,
+                    wire,
+                    cacheable_prefix=cacheable_prefix,
+                    stream=stream,
+                )
+            if self.provider == "meta":
+                return self._generate_meta(
+                    prompt,
+                    json_mode,
+                    max_tokens,
+                    timeout,
+                    wire,
+                    cacheable_prefix=cacheable_prefix,
+                    stream=stream,
+                )
+            raise RuntimeError(f"unknown provider {self.provider}")
+
+        return self._with_retries(attempt)
+
+    def generate_chat(
+        self,
+        system: str,
+        messages: list[dict],
+        *,
+        cache_through: int | None = None,
+        thinking=None,
+        max_tokens: int = 0,
+        timeout: int = 120,
+        stream: bool = False,
+    ) -> "ModelResponse":
+        """Generate the next assistant turn of a chat, with retry logic.
+
+        system: the system prompt. messages: user/assistant turns, as dicts
+        with "role" and string "content", alternating and starting and ending
+        on user. cache_through: index of the last message to cache (one
+        breakpoint at the end of that message); None means no breakpoint.
+        Only Anthropic and explicit-cache OpenAI models place one -- Gemini,
+        Together and Meta send no breakpoint, as in generate().
+
+        thinking, max_tokens, timeout and stream mean what they mean in
+        generate(). There is no json_mode, images or output_schema: this path
+        carries conversation turns only.
+        """
+        _check_chat_messages(messages, cache_through)
+        # Before the retry loop: a config error must fail once, not 5 times.
+        wire = resolve_thinking(self.model, thinking)
+
+        if max_tokens <= 0:
+            max_tokens = MAX_OUTPUT_TOKENS.get(self.provider, 8192)
+
+        builders = {
+            "anthropic": self._chat_anthropic,
+            "openai": self._chat_openai,
+            "gemini": self._chat_gemini,
+            "together": self._chat_together,
+            "meta": self._chat_meta,
+        }
+        builder = builders.get(self.provider)
+        if builder is None:
+            raise RuntimeError(f"unknown provider {self.provider}")
+
+        return self._with_retries(
+            lambda: builder(
+                system, messages, cache_through, max_tokens, timeout, wire, stream
+            )
+        )
+
+    def _with_retries(self, attempt) -> "ModelResponse":
+        """Run `attempt()` with exponential-backoff retries; stamp latency."""
+        from tutormoments.config import get_retry_config
+
         retry_cfg = get_retry_config()
         max_retries = retry_cfg.get("max_retries", 5)
         base_delay = retry_cfg.get("base_delay", 5)
 
         last_error = None
         call_t0 = time.monotonic()
-        for attempt in range(max_retries):
+        for i in range(max_retries):
             try:
-                if self.provider == "gemini":
-                    resp = self._generate_gemini(
-                        prompt,
-                        json_mode,
-                        max_tokens,
-                        timeout,
-                        wire,
-                        images,
-                        cacheable_prefix=cacheable_prefix,
-                        stream=stream,
-                    )
-                elif self.provider == "openai":
-                    resp = self._generate_openai(
-                        prompt,
-                        json_mode,
-                        max_tokens,
-                        timeout,
-                        wire,
-                        images=images,
-                        cacheable_prefix=cacheable_prefix,
-                        stream=stream,
-                    )
-                elif self.provider == "anthropic":
-                    resp = self._generate_anthropic(
-                        prompt,
-                        json_mode,
-                        max_tokens,
-                        timeout,
-                        wire,
-                        images=images,
-                        enable_cache=enable_cache,
-                        output_schema=output_schema,
-                        cacheable_prefix=cacheable_prefix,
-                        stream=stream,
-                    )
-                elif self.provider == "together":
-                    resp = self._generate_together(
-                        prompt,
-                        json_mode,
-                        max_tokens,
-                        timeout,
-                        wire,
-                        cacheable_prefix=cacheable_prefix,
-                        stream=stream,
-                    )
-                elif self.provider == "meta":
-                    resp = self._generate_meta(
-                        prompt,
-                        json_mode,
-                        max_tokens,
-                        timeout,
-                        wire,
-                        cacheable_prefix=cacheable_prefix,
-                        stream=stream,
-                    )
-                else:
-                    raise RuntimeError(f"unknown provider {self.provider}")
+                resp = attempt()
                 # Stamp wall-clock latency for the successful attempt only
                 # (retries are bookkeeping, not the model's reasoning time).
                 # Deliberately unchanged by streaming: this field predates the
@@ -394,11 +448,11 @@ class ModelClient:
                 return resp
             except Exception as e:
                 last_error = e
-                delay = base_delay * (2**attempt)
-                if attempt < max_retries - 1:
+                delay = base_delay * (2**i)
+                if i < max_retries - 1:
                     logger.warning(
                         "API error (attempt %d/%d): %s. Retrying in %ds...",
-                        attempt + 1,
+                        i + 1,
                         max_retries,
                         e,
                         delay,
@@ -410,6 +464,189 @@ class ModelClient:
         raise RuntimeError(
             f"API call failed after {max_retries} attempts: {last_error}"
         )
+
+    # --- chat path (generate_chat) -------------------------------------
+
+    def _chat_anthropic(
+        self, system, messages, cache_through, max_tokens, timeout, wire, stream
+    ):
+        """Anthropic chat request: system + turns, thinking as in generate()."""
+        out = []
+        for i, message in enumerate(messages):
+            content = message["content"]
+            if i == cache_through:
+                # cache_control needs a content-block list, not a string.
+                content = [
+                    {
+                        "type": "text",
+                        "text": content,
+                        "cache_control": {"type": "ephemeral"},
+                    }
+                ]
+            out.append({"role": message["role"], "content": content})
+
+        capped_max = max_tokens
+        cap = max_output_cap(self.model)
+        if cap is not None:
+            capped_max = min(capped_max, cap)
+        kwargs = {
+            "model": self.model,
+            "max_tokens": capped_max,
+            "system": system,
+            "messages": out,
+            "timeout": timeout,
+        }
+        if wire.anthropic_thinking is not None:
+            kwargs["thinking"] = dict(wire.anthropic_thinking)
+            if kwargs["thinking"].get("type") == "enabled":
+                # Legacy enabled mode needs max_tokens >= budget + headroom.
+                budget = kwargs["thinking"]["budget_tokens"]
+                if kwargs["max_tokens"] < budget + 64:
+                    kwargs["max_tokens"] = budget + 64
+        if wire.anthropic_effort:
+            # Forwarded via extra_body, as in _generate_anthropic.
+            kwargs["extra_body"] = {"output_config": {"effort": wire.anthropic_effort}}
+
+        if stream:
+            return self._stream_anthropic(kwargs, json_mode=False)
+
+        response = self._client.messages.create(**kwargs)
+        text = _extract_anthropic_text(response.content)
+        usage = _anthropic_usage(response.usage, model=self.model, endpoint="sync")
+        usage["thinking_blocks"] = _count_thinking_blocks(response.content)
+        return ModelResponse(text=text, usage=usage)
+
+    def _chat_openai(
+        self, system, messages, cache_through, max_tokens, timeout, wire, stream
+    ):
+        """OpenAI chat request: a `system` message first, then the turns.
+
+        For explicit_prompt_cache models the request runs in explicit-only
+        mode, as in _generate_openai, and the message at cache_through
+        carries the breakpoint at its end. A message boundary is already a
+        token boundary, so no offset adjustment is needed.
+        """
+        explicit_cache = explicit_prompt_cache(self.model)
+        out = [{"role": "system", "content": system}]
+        for i, message in enumerate(messages):
+            content = message["content"]
+            if explicit_cache and i == cache_through:
+                content = _mark_cache_breakpoint(
+                    [_openai_text_part(content)], len(content)
+                )
+            out.append({"role": message["role"], "content": content})
+
+        kwargs = {
+            "model": self.model,
+            "messages": out,
+            "max_completion_tokens": max_tokens,
+            "timeout": timeout,
+        }
+        if explicit_cache:
+            kwargs["prompt_cache_options"] = {"mode": "explicit"}
+        if wire.openai_reasoning_effort:
+            kwargs["reasoning_effort"] = wire.openai_reasoning_effort
+
+        if stream:
+            return self._stream_openai_compatible(kwargs, inline_think=False)
+
+        response = self._client.chat.completions.create(**kwargs)
+        text = response.choices[0].message.content or ""
+        usage = _openai_style_usage(
+            response.usage, provider=self.provider, model=self.model, endpoint="sync"
+        )
+        return ModelResponse(text=text, usage=usage)
+
+    def _chat_together(
+        self, system, messages, cache_through, max_tokens, timeout, wire, stream
+    ):
+        """Together chat request; token cap and reasoning as in _generate_together."""
+        kwargs = {
+            "model": self.model,
+            "messages": [{"role": "system", "content": system}, *_plain(messages)],
+            "timeout": timeout,
+        }
+        cap = max_output_cap(self.model)
+        if max_tokens and cap is not None:
+            max_tokens = min(max_tokens, cap)
+        elif not max_tokens:
+            max_tokens = cap
+        if max_tokens:
+            kwargs["max_tokens"] = max_tokens
+        if wire.together_reasoning_effort:
+            kwargs["reasoning_effort"] = wire.together_reasoning_effort
+
+        if stream:
+            return self._stream_openai_compatible(kwargs, inline_think=True)
+
+        response = self._client.chat.completions.create(**kwargs)
+        text = response.choices[0].message.content or ""
+        usage = _openai_style_usage(
+            response.usage, provider=self.provider, model=self.model, endpoint="sync"
+        )
+        return ModelResponse(text=text, usage=usage)
+
+    def _chat_meta(
+        self, system, messages, cache_through, max_tokens, timeout, wire, stream
+    ):
+        """Meta chat request; token cap and reasoning as in _generate_meta."""
+        kwargs = {
+            "model": self.model,
+            "messages": [{"role": "system", "content": system}, *_plain(messages)],
+            "timeout": timeout,
+        }
+        cap = max_output_cap(self.model)
+        if max_tokens and cap is not None:
+            max_tokens = min(max_tokens, cap)
+        elif not max_tokens:
+            max_tokens = cap
+        if max_tokens:
+            kwargs["max_completion_tokens"] = max_tokens
+        if wire.meta_reasoning_effort:
+            kwargs["reasoning_effort"] = wire.meta_reasoning_effort
+
+        if stream:
+            return self._stream_openai_compatible(kwargs, inline_think=False)
+
+        response = self._client.chat.completions.create(**kwargs)
+        text = response.choices[0].message.content or ""
+        usage = _openai_style_usage(
+            response.usage, provider=self.provider, model=self.model, endpoint="sync"
+        )
+        return ModelResponse(text=text, usage=usage)
+
+    def _chat_gemini(
+        self, system, messages, cache_through, max_tokens, timeout, wire, stream
+    ):
+        """Gemini chat request: system_instruction + user/model contents."""
+        config = {
+            "system_instruction": system,
+            "max_output_tokens": max_tokens,
+            "http_options": {"timeout": timeout * 1000},
+        }
+        if wire.gemini_thinking_config is not None:
+            config["thinking_config"] = dict(wire.gemini_thinking_config)
+        contents = [
+            {
+                "role": "model" if m["role"] == "assistant" else "user",
+                "parts": [{"text": m["content"]}],
+            }
+            for m in messages
+        ]
+
+        if stream:
+            return self._stream_gemini(contents, config)
+
+        response = self._client.models.generate_content(
+            model=f"models/{self.model}",
+            contents=contents,
+            config=config,
+        )
+        text = response.text or ""
+        usage = _gemini_usage(
+            response.usage_metadata, model=self.model, endpoint="sync"
+        )
+        return ModelResponse(text=text, usage=usage)
 
     def _generate_gemini(
         self,
@@ -1280,6 +1517,31 @@ def _interleave_text_and_images(
             parts.append(block)
 
     return parts if parts else [text_block(prompt)]
+
+
+def _check_chat_messages(messages: list[dict], cache_through: int | None) -> None:
+    """Reject a malformed chat before any API call."""
+    if not messages:
+        raise ValueError("generate_chat needs at least one message")
+    for i, message in enumerate(messages):
+        role = message.get("role")
+        if role not in ("user", "assistant"):
+            raise ValueError(f"message {i} has role {role!r}; use user/assistant")
+        if not isinstance(message.get("content"), str):
+            raise ValueError(f"message {i} content must be a string")
+        if i and role == messages[i - 1]["role"]:
+            raise ValueError(f"messages {i - 1} and {i} are both {role}; alternate")
+    if messages[0]["role"] != "user" or messages[-1]["role"] != "user":
+        raise ValueError("chat messages must start and end on user")
+    if cache_through is not None and not 0 <= cache_through < len(messages):
+        raise ValueError(
+            f"cache_through {cache_through} is outside 0..{len(messages) - 1}"
+        )
+
+
+def _plain(messages: list[dict]) -> list[dict]:
+    """Role/content copies of chat messages (no extra keys on the wire)."""
+    return [{"role": m["role"], "content": m["content"]} for m in messages]
 
 
 def _openai_text_part(text: str) -> dict:

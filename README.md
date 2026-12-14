@@ -451,7 +451,9 @@ pytest tests -q                   # full suite (needs [dev,build-dev,analysis]; 
 The test suite mocks every provider SDK, so it can never prove a provider
 actually accepts our wire formats. `tutormoments smoke` is the live half: one
 tiny real call per configured arm/role with its exact thinking condition
-(costs cents), plus one submit-then-cancel batch per provider, with a
+(costs cents), one chat-format call (system prompt plus user/assistant
+turns, `chat:` rows) per tutor arm and the student, plus one
+submit-then-cancel batch per provider, with a
 thinking-evidence column that catches silently-ignored knobs. Run it before
 merging changes to core API logic (`client.py`, `models.py`, `models.yaml`,
 `config.py`, `default_config.yaml`, `smoke.py`) — CI posts an advisory

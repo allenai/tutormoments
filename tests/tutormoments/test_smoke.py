@@ -57,6 +57,12 @@ class _FakeClient:
             raise self._error
         return self._response
 
+    def generate_chat(self, system, messages, **kwargs):
+        self.calls.append({"system": system, "messages": messages, **kwargs})
+        if self._error is not None:
+            raise self._error
+        return self._response
+
 
 def _factory(clients):
     def get(model):
@@ -121,7 +127,15 @@ batch:    { timeout: 86400 }
 def test_build_plan_enumerates_arms_and_roles(smoke_config):
     plan = build_smoke_plan(config_path=smoke_config)
     labels = [c.label for c in plan.sync_checks]
-    assert labels == ["arm:sonnet-high", "arm:gemini-dyn", "student", "scorer"]
+    assert labels == [
+        "arm:sonnet-high",
+        "arm:gemini-dyn",
+        "student",
+        "scorer",
+        "chat:arm:sonnet-high",
+        "chat:arm:gemini-dyn",
+        "chat:student",
+    ]
     arm = plan.sync_checks[0]
     assert arm.model == "claude-sonnet-4-6"
     assert arm.provider == "anthropic"
@@ -137,7 +151,10 @@ def test_build_plan_filters(smoke_config):
     plan = build_smoke_plan(
         config_path=smoke_config, arms=["gemini-dyn"], roles=["tutor"]
     )
-    assert [c.label for c in plan.sync_checks] == ["arm:gemini-dyn"]
+    assert [c.label for c in plan.sync_checks] == [
+        "arm:gemini-dyn",
+        "chat:arm:gemini-dyn",
+    ]
 
     plan = build_smoke_plan(config_path=smoke_config, providers=["gemini"])
     assert {c.provider for c in plan.sync_checks} == {"gemini"}
@@ -515,7 +532,7 @@ batch:    { timeout: 86400 }
     _reset_config_cache()
     try:
         plan = build_smoke_plan(config_path=str(cfg), roles=["tutor"])
-        assert [c.provider for c in plan.sync_checks] == ["meta"]
+        assert [c.provider for c in plan.sync_checks] == ["meta", "meta"]
         assert plan.batch_checks == []
         assert ("batch:meta", "provider has no batch API") in plan.skipped
     finally:
@@ -628,3 +645,64 @@ def test_cli_smoke_exit_codes(monkeypatch, capsys):
     with pytest.raises(SystemExit) as exc_info:
         cli.main(["smoke", "--arms", "x"])
     assert exc_info.value.code == 2
+
+
+# ---------------------------------------------------------------------------
+# Chat-format checks (generate_chat)
+# ---------------------------------------------------------------------------
+
+
+def test_build_plan_chat_checks_mirror_arms_and_student_only(smoke_config):
+    plan = build_smoke_plan(config_path=smoke_config)
+    chat = [c for c in plan.sync_checks if c.chat]
+    assert [c.label for c in chat] == [
+        "chat:arm:sonnet-high",
+        "chat:arm:gemini-dyn",
+        "chat:student",
+    ]
+    by_label = {c.label: c for c in plan.sync_checks}
+    for check in chat:
+        plain = by_label[check.label.removeprefix("chat:")]
+        assert (check.model, check.thinking) == (plain.model, plain.thinking)
+        assert check.json_mode is False
+    # Chat checks never stand in for a provider's batch or cache check.
+    assert all(not c.label.startswith("cache:chat:") for c in plan.cache_checks)
+
+
+def test_build_plan_without_sync_has_no_chat_checks(smoke_config):
+    plan = build_smoke_plan(config_path=smoke_config, include_sync=False)
+    assert plan.sync_checks == []
+
+
+def test_chat_check_calls_generate_chat_like_a_replay_turn():
+    from dataclasses import replace
+
+    check = replace(_sync_check("claude-opus-4-8"), label="chat:arm:x", chat=True)
+    client = _FakeClient(
+        "claude-opus-4-8",
+        response=SimpleNamespace(text="22 pencils", usage=_usage(thinking_blocks=1)),
+    )
+    report = run_smoke(
+        _plan(sync=[check]), client_factory=_factory({"claude-opus-4-8": client})
+    )
+    (row,) = report.results
+    assert row.status == PASS
+    (call,) = client.calls
+    assert call["system"]
+    assert [m["role"] for m in call["messages"]] == ["user", "assistant", "user"]
+    assert call["cache_through"] == 1
+    assert call["stream"] is True
+    assert call["thinking"] == ADAPTIVE_XHIGH
+
+
+def test_chat_check_fails_on_empty_text():
+    from dataclasses import replace
+
+    check = replace(_sync_check("claude-opus-4-8"), label="chat:arm:x", chat=True)
+    client = _FakeClient(
+        "claude-opus-4-8", response=SimpleNamespace(text="  ", usage=_usage())
+    )
+    report = run_smoke(
+        _plan(sync=[check]), client_factory=_factory({"claude-opus-4-8": client})
+    )
+    assert report.results[0].status == FAIL

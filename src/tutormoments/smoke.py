@@ -5,7 +5,9 @@ agrees with itself but never that a provider accepts what we send. This
 module is the live half: one tiny real call per configured arm/role (and one
 submit-then-cancel batch per provider) with the arm's EXACT configured
 thinking condition, plus a two-call prompt-cache check for models whose
-caching the client steers with explicit breakpoints (explicit_prompt_cache).
+caching the client steers with explicit breakpoints (explicit_prompt_cache),
+plus one chat-format call (generate_chat: system prompt + user/assistant
+turns) per tutor arm and student.
 Run it via `tutormoments smoke` before merging changes to
 core API logic (see AGENTS.md).
 
@@ -46,6 +48,7 @@ class SyncCheck:
     provider: str
     thinking: dict | None  # provider-native thinking config from the spec
     json_mode: bool
+    chat: bool = False  # True: a generate_chat call instead of generate
 
 
 @dataclass(frozen=True)
@@ -233,6 +236,23 @@ def build_smoke_plan(
         if explicit_prompt_cache(check.model)
     ]
 
+    # The chat path (generate_chat) builds a different request on every
+    # provider, so the conversation roles -- tutor arms and the student --
+    # each get one chat-format call too. Added after the batch and cache
+    # selection, which concern generate() only.
+    sync_checks += [
+        SyncCheck(
+            label=f"chat:{check.label}",
+            model=check.model,
+            provider=check.provider,
+            thinking=check.thinking,
+            json_mode=False,
+            chat=True,
+        )
+        for check in list(sync_checks)
+        if check.label.startswith("arm:") or check.label == "student"
+    ]
+
     return SmokePlan(
         sync_checks=sync_checks if include_sync else [],
         batch_checks=batch_checks,
@@ -338,6 +358,19 @@ def run_smoke(
 
     ping = resource_text("prompts/smoke/ping.md").strip()
     ping_json = resource_text("prompts/smoke/ping_json.md").strip()
+    chat_system = resource_text("prompts/smoke/chat_system.md").strip()
+    # user / assistant / user, so the assistant role is on the wire too.
+    chat_messages = [
+        {
+            "role": "user",
+            "content": resource_text("prompts/smoke/chat_opening_user.md").strip(),
+        },
+        {
+            "role": "assistant",
+            "content": resource_text("prompts/smoke/chat_opening_assistant.md").strip(),
+        },
+        {"role": "user", "content": ping},
+    ]
 
     for check in plan.sync_checks:
         wire = resolve_thinking(check.model, check.thinking)
@@ -350,12 +383,24 @@ def run_smoke(
         )
         try:
             client = client_factory(check.model)
-            resp = client.generate(
-                ping_json if check.json_mode else ping,
-                json_mode=check.json_mode,
-                max_tokens=max_tokens,
-                thinking=check.thinking,
-            )
+            if check.chat:
+                # Shaped like a replay turn: streamed, with the cache
+                # breakpoint on an earlier (assistant) message.
+                resp = client.generate_chat(
+                    chat_system,
+                    chat_messages,
+                    cache_through=1,
+                    max_tokens=max_tokens,
+                    thinking=check.thinking,
+                    stream=True,
+                )
+            else:
+                resp = client.generate(
+                    ping_json if check.json_mode else ping,
+                    json_mode=check.json_mode,
+                    max_tokens=max_tokens,
+                    thinking=check.thinking,
+                )
             usage = resp.usage or {}
             row.input_tokens = int(usage.get("input_tokens", 0) or 0)
             row.output_tokens = int(usage.get("output_tokens", 0) or 0)
