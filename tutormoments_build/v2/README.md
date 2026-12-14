@@ -76,7 +76,8 @@ python -m tutormoments_build.v2.traits
 - **The tutor sees** the whole transcript up to and including the cut row (no cut marker).
 - **The student also sees** the real post-cut turns through the moment's end, as a reference to imitate.
 - **Both see the student context.** Provider C: the session's year(s) and each learning objective with its slides' text underneath, in slide order (the `problem_text` of each of the session's `problems` in the release's `transcripts/tutoring_provider_c.jsonl`, `--slides`). Provider A: empty, since there's no such information.
-- **Prompts:** `tutormoments_build/prompts/v2/{tutor,student}/<version>/`.
+- **Prompts:** `tutormoments_build/prompts/v2/{tutor,student}/<version>/`. Tutor prompts: `plain`, `scaffolding_rigor`, `learnlm`.
+- **Format, set by the prompt version.** Version 1 is flat: one prompt with the transcript as `Turn N. ROLE:` lines. Version 2 and later are chat: the role prompt is the system prompt and the conversation is user/assistant turns, the student seeing the roles flipped. Screen rows are XML in `user` turns, or in the actor's own turn when the text names one. The tutor and student versions must have the same format. The scorer and taxonomy read the flat excerpt either way.
 - Resumable
 
 ```

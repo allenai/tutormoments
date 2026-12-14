@@ -3,6 +3,12 @@ transcript from its cut point.
 
 Usage, what each side sees and the output paths are in README.md, "Replays".
 The loop follows v1's `tutormoments.conversation.run_conversation`.
+
+The prompt version sets the format (`replay_prompts.prompt_format`). Flat
+(version 1) sends one prompt with the transcript as `Turn N. ROLE:` lines.
+Chat (version 2 and later) sends the role prompt as the system prompt and the
+conversation as user/assistant turns (`chat_render`), roles flipped for the
+student. The scorer and taxonomy read the flat excerpt either way.
 """
 
 import argparse
@@ -21,6 +27,7 @@ from tutormoments.conversation import (
 from tutormoments.logging_setup import logging_args_parent, setup_logging
 from tutormoments.usage import add_usage
 from tutormoments_build.v2 import (
+    chat_render,
     excerpts,
     jsonl_runs,
     release_data,
@@ -50,12 +57,71 @@ def transcript_so_far(moment: replay_data.ReplayMoment) -> str:
     )
 
 
-def reference_transcript(moment: replay_data.ReplayMoment) -> str:
-    """The real rows after the cut, through the moment's end ('' if none)."""
-    return "\n".join(
-        excerpts.format_row(row)
-        for row in moment.rows[moment.cut_index + 1 : moment.end_index + 1]
+def reference_transcript(
+    moment: replay_data.ReplayMoment, fmt: str = replay_prompts.FLAT
+) -> str:
+    """The real rows after the cut, through the moment's end ('' if none).
+
+    Chat format renders screen rows as `chat_render`'s XML elements, so the
+    student sees one convention for them.
+    """
+    rows = moment.rows[moment.cut_index + 1 : moment.end_index + 1]
+    if fmt == replay_prompts.CHAT:
+        return chat_render.reference_text(rows)
+    return "\n".join(excerpts.format_row(row) for row in rows)
+
+
+def run_format(
+    tutor_prompts: replay_prompts.RolePrompts,
+    student_prompts: replay_prompts.RolePrompts,
+) -> str:
+    """The run's format; one run never mixes flat and chat prompts."""
+    if tutor_prompts.format != student_prompts.format:
+        raise ValueError(
+            f"tutor prompts v{tutor_prompts.version} are {tutor_prompts.format} "
+            f"but student prompts v{student_prompts.version} are "
+            f"{student_prompts.format}; choose versions of the same format"
+        )
+    return tutor_prompts.format
+
+
+def tutor_chat(
+    prefix: list[dict], generated: list[dict], prompts: replay_prompts.RolePrompts
+) -> tuple[list[dict], int | None]:
+    """The tutor's messages for its next call, and the cache breakpoint index."""
+    kwargs = {
+        "session_start": prompts.texts["session_start"],
+        "awaiting_reply": prompts.texts["awaiting_reply"],
+    }
+    messages = chat_render.chat_messages(prefix, generated, "tutor", **kwargs)
+    stable = chat_render.prefix_messages(prefix, "tutor", **kwargs)
+    return messages, cache_through(stable, messages)
+
+
+def student_chat(
+    prefix: list[dict], generated: list[dict], prompts: replay_prompts.RolePrompts
+) -> tuple[list[dict], int | None]:
+    """The student's messages for its next call, and the cache breakpoint index."""
+    start = prompts.texts["session_start"]
+    messages = chat_render.chat_messages(
+        prefix, generated, "student", session_start=start
     )
+    stable = chat_render.prefix_messages(prefix, "student", session_start=start)
+    return messages, cache_through(stable, messages)
+
+
+def cache_through(stable: list[dict], messages: list[dict]) -> int | None:
+    """Index of the last prefix message that is the same on every call.
+
+    That is normally the prefix's last message. When the first generated turn
+    merges into it (the student view, when the prefix ends on the tutor or the
+    environment), its content changes, so the breakpoint goes one earlier.
+    None if no message qualifies.
+    """
+    last = len(stable) - 1
+    if messages[last] != stable[last]:
+        last -= 1
+    return last if last >= 0 else None
 
 
 def _years(years: list[int]) -> str:
@@ -160,9 +226,11 @@ def replay(
     """
     if turns < 1:
         raise ValueError("a replay needs at least one tutor turn")
+    fmt = run_format(tutor_prompts, student_prompts)
     prefix = transcript_so_far(moment)
+    prefix_rows = moment.rows[: moment.cut_index + 1]
     context = student_context(moment)
-    reference = reference_transcript(moment) or None
+    reference = reference_transcript(moment, fmt) or None
 
     tutor_system = replay_prompts.tutor_system_prompt(
         tutor_prompts, tutor_mode, context
@@ -185,15 +253,28 @@ def replay(
     usage = {"tutor": {}, "student": {}}
 
     def call(role, client, thinking, prompts, system):
-        head, tail = replay_prompts.role_prompt(prompts, system, prefix, extra)
-        response = client.generate(
-            tail,
-            json_mode=False,
-            max_tokens=0,
-            cacheable_prefix=head,
-            stream=True,
-            thinking=thinking,
-        )
+        if fmt == replay_prompts.CHAT:
+            build = tutor_chat if role == "tutor" else student_chat
+            messages, through = build(prefix_rows, rows, prompts)
+            # max_tokens=0: the benchmark never caps output.
+            response = client.generate_chat(
+                system,
+                messages,
+                cache_through=through,
+                max_tokens=0,
+                stream=True,
+                thinking=thinking,
+            )
+        else:
+            head, tail = replay_prompts.role_prompt(prompts, system, prefix, extra)
+            response = client.generate(
+                tail,
+                json_mode=False,
+                max_tokens=0,
+                cacheable_prefix=head,
+                stream=True,
+                thinking=thinking,
+            )
         call_usage = dict(response.usage or {})
         add_usage(usage[role], call_usage)
         calls.append({"role": role, "text": response.text or "", "usage": call_usage})
@@ -239,13 +320,21 @@ def replay(
 
 
 def replay_excerpt(
-    moment: replay_data.ReplayMoment, rows: list[dict], width=excerpts.FULL
+    moment: replay_data.ReplayMoment,
+    rows: list[dict],
+    width=excerpts.FULL,
+    fmt: str = replay_prompts.FLAT,
 ) -> tuple[str, int]:
     """The replay as an excerpt: lead-up, the CUT POINT marker, then the generated rows.
 
     The lead-up at `width` starts where the human excerpt at that width starts, so
-    both are scored on the same context. Returns (text, index of the first row).
+    both are scored on the same context. In a chat-format replay, XML screen
+    elements a model wrote become rows in the human transcripts' form
+    (`chat_render.flat_rows`), so the scorer sees the flat convention. Returns
+    (text, index of the first row).
     """
+    if fmt == replay_prompts.CHAT:
+        rows = chat_render.flat_rows(rows)
     first = excerpts.context_start(moment.rows, moment.cut_index, width)
     lines = [
         excerpts.format_row(row) for row in moment.rows[first : moment.cut_index + 1]
@@ -255,11 +344,13 @@ def replay_excerpt(
     return "\n".join(lines), first
 
 
-def replay_excerpts(moment: replay_data.ReplayMoment, rows: list[dict]) -> dict:
+def replay_excerpts(
+    moment: replay_data.ReplayMoment, rows: list[dict], fmt: str = replay_prompts.FLAT
+) -> dict:
     """The replay excerpt at each width the human excerpts have."""
     out = {}
     for width in excerpts.DEFAULT_CONTEXT_WIDTHS:
-        text, first = replay_excerpt(moment, rows, width)
+        text, first = replay_excerpt(moment, rows, width, fmt)
         out[excerpts.width_key(width)] = {
             "excerpt": text,
             "context_turns": width,
@@ -303,7 +394,10 @@ def build_record(
         "ended_early": result["ended_early"],
         "usage": result["usage"],
         "calls": result["calls"],
-        "excerpts": replay_excerpts(moment, rows),
+        # The scorer's input; generated_rows keep the models' own text.
+        "excerpts": replay_excerpts(
+            moment, rows, settings.get("format", replay_prompts.FLAT)
+        ),
         # The release build the moment and its transcript came from (release_data).
         "release": release,
         # The persona the student played (traits.persona_provenance); None at N=1.
@@ -336,6 +430,7 @@ def settings_for(
             "prompt_version": student_prompts.version,
         },
         "turns": turns,
+        "format": run_format(tutor_prompts, student_prompts),
     }
 
 
@@ -432,7 +527,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--show-prompt",
         metavar="MOMENT_ID",
-        help="Print the first tutor call's prompt for a moment and exit",
+        help="Print the first tutor call's prompt for a moment and exit "
+        "(chat format: the system prompt, then each message with its role)",
     )
     parser.add_argument(
         "--dry-run", action="store_true", help="Report without any API call"
@@ -461,6 +557,11 @@ def main(argv: list[str] | None = None) -> int:
     student = replay_config.role_spec("student")
     tutor_prompts = replay_prompts.load_tutor_prompts(args.tutor_prompt_version)
     student_prompts = replay_prompts.load_student_prompts(args.student_prompt_version)
+    try:
+        fmt = run_format(tutor_prompts, student_prompts)
+    except ValueError as error:
+        print(error, file=sys.stderr)
+        return 2
     moments, dropped = replay_data.load_moments(
         args.ground_truth, args.transcripts, args.slides
     )
@@ -477,6 +578,14 @@ def main(argv: list[str] | None = None) -> int:
         system = replay_prompts.tutor_system_prompt(
             tutor_prompts, args.tutor_prompt, student_context(moment)
         )
+        if fmt == replay_prompts.CHAT:
+            messages, _ = tutor_chat(
+                moment.rows[: moment.cut_index + 1], [], tutor_prompts
+            )
+            print(f"=== system ===\n{system}")
+            for message in messages:
+                print(f"\n=== {message['role']} ===\n{message['content']}")
+            return 0
         head, tail = replay_prompts.role_prompt(
             tutor_prompts, system, transcript_so_far(moment), ""
         )
@@ -560,7 +669,8 @@ def main(argv: list[str] | None = None) -> int:
 
         print(
             f"replays: tutor {arm.name} ({arm.model} {arm.thinking}), "
-            f"prompt {args.tutor_prompt} v{tutor_prompts.version}, N={args.turns}\n"
+            f"prompt {args.tutor_prompt} v{tutor_prompts.version}, N={args.turns}, "
+            f"{fmt} format\n"
             f"  student: {student.model} {student.thinking}, oracle "
             f"v{student_prompts.version}"
             + ("" if args.turns > 1 else " (not called at N=1)")

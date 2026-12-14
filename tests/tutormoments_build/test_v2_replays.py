@@ -90,6 +90,17 @@ class ScriptedClient:
             text=text, usage={"input_tokens": 5, "output_tokens": 2, "total_tokens": 7}
         )
 
+    def generate_chat(self, system, messages, **kwargs):
+        with self._lock:
+            # Copied: the caller rebuilds messages per call, but be safe.
+            self.calls.append(
+                {"system": system, "messages": [dict(m) for m in messages], **kwargs}
+            )
+            text = self.texts.pop(0)
+        return SimpleNamespace(
+            text=text, usage={"input_tokens": 5, "output_tokens": 2, "total_tokens": 7}
+        )
+
 
 TUTOR_PROMPTS = RP.load_tutor_prompts("1")
 STUDENT_PROMPTS = RP.load_student_prompts("1")
@@ -364,7 +375,7 @@ def test_dry_run_makes_no_call(monkeypatch, capsys):
     assert R.main(["--tutor", "gemini-4-argon", "--dry-run"]) == 0
     out = capsys.readouterr().out
     assert "to replay: 1" in out
-    assert "gemini-4-argon/plain_v1/n1/" in out
+    assert "gemini-4-argon/plain_v2/n1/" in out
 
 
 def test_missing_personas_stop_a_multi_turn_run(monkeypatch, tmp_path, capsys):
@@ -504,3 +515,256 @@ def test_dry_run_shows_a_file_from_another_build(monkeypatch, tmp_path, capsys):
     path.write_text(json.dumps(record) + "\n")
     assert _two_turn_run(monkeypatch, tmp_path, traits_path, "--dry-run") == 1
     assert "holds records from release build(s) b0" in capsys.readouterr().err
+
+
+# ---------------------------------------------------------------- chat format
+
+
+def _typed(index, kind, text):
+    return {
+        "turn_index": index,
+        "turn_number": None,
+        "role": "",
+        "text": f"{kind} {text}",
+        "type": kind,
+    }
+
+
+# As ROWS, with the `type` field real non-dialogue rows carry.
+CHAT_ROWS = [
+    _typed(0, "[SCREEN UPDATE]", "board opens"),
+    _row(1, 1, "TUTOR", "[TUTOR] hi there"),
+    _typed(2, "[PAUSE]", "12 seconds"),
+    _row(3, 2, "STUDENT", "hello"),  # cut row
+    _typed(4, "[SCREEN INTERACTION]", "tutor draws"),
+    _row(5, 3, "TUTOR", "real post-cut tutor"),
+    _row(6, 4, "STUDENT", "real post-cut student"),
+    _row(7, 5, "TUTOR", "after the moment"),
+]
+CHAT_TUTOR = RP.load_tutor_prompts("2")
+CHAT_STUDENT = RP.load_student_prompts("2")
+
+
+def _chat_moment(cut_index=3, end_index=6):
+    return _moment(rows=CHAT_ROWS, cut_index=cut_index, end_index=end_index)
+
+
+def _chat_replay(moment, turns, tutor, student=None, persona="Quiet."):
+    return R.replay(
+        moment,
+        turns=turns,
+        tutor_client=tutor,
+        tutor_thinking={"thinking_level": "high"},
+        tutor_mode="plain",
+        tutor_prompts=CHAT_TUTOR,
+        student_client=student,
+        student_thinking={"thinking_level": "low"},
+        student_prompts=CHAT_STUDENT,
+        persona=persona,
+    )
+
+
+def _user(text):
+    return {"role": "user", "content": text}
+
+
+def _assistant(text):
+    return {"role": "assistant", "content": text}
+
+
+def test_chat_tutor_call_sends_system_prompt_and_turns():
+    tutor = ScriptedClient("t1")
+    _chat_replay(_chat_moment(), 1, tutor)
+    (call,) = tutor.calls
+    assert call["system"] == RP.tutor_system_prompt(CHAT_TUTOR, "plain", "")
+    assert call["messages"] == [
+        _user("<screen_update>board opens</screen_update>"),
+        _assistant("hi there"),
+        _user("<pause>12 seconds</pause>\nhello"),
+    ]
+    # The whole prefix is cached; the benchmark never caps output.
+    assert call["cache_through"] == 2
+    assert call["max_tokens"] == 0
+    assert call["stream"] is True
+    assert call["thinking"] == {"thinking_level": "high"}
+    assert "prompt" not in call  # no flat prompt
+
+
+def test_chat_turns_follow_the_prefix_with_roles_flipped_for_the_student():
+    tutor = ScriptedClient("t1", "t2")
+    student = ScriptedClient("s1 [NEW_MESSAGE] s1b")
+    result = _chat_replay(_chat_moment(), 2, tutor, student)
+
+    assert [r["text"] for r in result["generated_rows"]] == ["t1", "s1", "s1b", "t2"]
+    # Tutor, second call: its own turn is assistant, the student's is user.
+    assert tutor.calls[1]["messages"][3:] == [
+        _assistant("t1"),
+        _user("s1\n[NEW_MESSAGE]\ns1b"),
+    ]
+    assert tutor.calls[1]["cache_through"] == tutor.calls[0]["cache_through"] == 2
+    # Student: the tutor is user, its own line is assistant.
+    (call,) = student.calls
+    assert call["messages"] == [
+        _user(
+            "<screen_update>board opens</screen_update>\nhi there\n"
+            "<pause>12 seconds</pause>"
+        ),
+        _assistant("hello"),
+        _user("t1"),
+    ]
+    assert call["cache_through"] == 1
+    assert call["max_tokens"] == 0
+
+
+def test_chat_student_system_prompt_has_an_xml_reference():
+    student = ScriptedClient("s1")
+    _chat_replay(_chat_moment(), 2, ScriptedClient("t1", "t2"), student)
+    system = student.calls[0]["system"]
+    assert (
+        '<screen_interaction actor="tutor">tutor draws</screen_interaction>' in system
+    )
+    assert "Turn 3. TUTOR: real post-cut tutor" in system
+    assert "Quiet." in system
+    assert "{reference_transcript}" not in system
+
+
+def test_chat_cut_after_a_tutor_line():
+    # The cut row is the tutor's: the tutor is told the student hasn't replied,
+    # and that note stays in place on later calls.
+    tutor = ScriptedClient("t1", "t2")
+    student = ScriptedClient("s1")
+    _chat_replay(_chat_moment(cut_index=5, end_index=6), 2, tutor, student)
+
+    awaiting = _user(CHAT_TUTOR.texts["awaiting_reply"])
+    first, second = (c["messages"] for c in tutor.calls)
+    assert first[-1] == awaiting
+    assert second[len(first) - 1] == awaiting
+    assert second[len(first) :] == [_assistant("t1"), _user("s1")]
+    assert tutor.calls[1]["cache_through"] == len(first) - 1
+
+    # Student: the real tutor line and the generated one share a user message,
+    # so the breakpoint sits one message earlier.
+    (call,) = student.calls
+    assert call["messages"][-1] == _user(
+        '<screen_interaction actor="tutor">tutor draws</screen_interaction>\n'
+        "real post-cut tutor\n[NEW_MESSAGE]\nt1"
+    )
+    assert call["cache_through"] == len(call["messages"]) - 2
+
+
+def test_cache_through_is_none_when_no_prefix_message_is_stable():
+    stable = [_user("a")]
+    assert R.cache_through(stable, [_user("a\nb")]) is None
+    assert R.cache_through(stable, [_user("a"), _assistant("x")]) == 0
+
+
+def test_a_run_never_mixes_flat_and_chat_prompts():
+    with pytest.raises(ValueError, match="same format"):
+        R.replay(
+            _chat_moment(),
+            turns=1,
+            tutor_client=ScriptedClient("t1"),
+            tutor_thinking={},
+            tutor_mode="plain",
+            tutor_prompts=CHAT_TUTOR,
+            student_client=None,
+            student_thinking={},
+            student_prompts=STUDENT_PROMPTS,
+            persona=None,
+        )
+
+
+def test_mixed_formats_stop_the_cli_before_any_call(monkeypatch, capsys):
+    import tutormoments.client
+
+    monkeypatch.setattr(
+        tutormoments.client,
+        "get_client",
+        lambda *a, **k: pytest.fail("must fail before building a client"),
+    )
+    code = R.main(
+        [
+            "--tutor",
+            "gemini-4-argon",
+            "--tutor-prompt-version",
+            "2",
+            "--student-prompt-version",
+            "1",
+            "--dry-run",
+        ]
+    )
+    assert code == 2
+    assert "same format" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("version,fmt", [("1", "flat"), ("2", "chat")])
+def test_settings_record_the_format(version, fmt):
+    arm = SimpleNamespace(name="a", model="m", thinking={})
+    student = SimpleNamespace(model="s", thinking={})
+    settings = R.settings_for(
+        arm,
+        "plain",
+        RP.load_tutor_prompts(version),
+        student,
+        RP.load_student_prompts(version),
+        1,
+    )
+    assert settings["format"] == fmt
+
+
+def test_learnlm_is_a_tutor_prompt_choice():
+    args = R.build_parser().parse_args(["--tutor", "x", "--tutor-prompt", "learnlm"])
+    assert args.tutor_prompt == "learnlm"
+
+
+def test_show_prompt_prints_each_chat_message_with_its_role(monkeypatch, capsys):
+    monkeypatch.setattr(RD, "load_moments", lambda *a, **k: ([_chat_moment()], {}))
+    assert R.main(["--tutor", "gemini-4-argon", "--show-prompt", "m1"]) == 0
+    out = capsys.readouterr().out
+    assert out.startswith("=== system ===\n")
+    assert "\n=== assistant ===\nhi there\n" in out
+    assert out.rstrip().endswith("=== user ===\n<pause>12 seconds</pause>\nhello")
+
+
+def test_a_chat_replays_scorer_excerpt_is_flat():
+    # The scorer and taxonomy read record["excerpts"]: the flat text, whatever
+    # format the tutor and student saw.
+    moment = _chat_moment()
+    result = _chat_replay(moment, 2, ScriptedClient("t1", "t2"), ScriptedClient("s1"))
+    record = R.build_record(moment, result, {"format": "chat"}, RELEASE)
+    excerpt = record["excerpts"][excerpts.FULL_KEY]["excerpt"]
+    assert excerpt == (
+        "[SCREEN UPDATE] board opens\n"
+        "Turn 1. TUTOR: hi there\n"
+        "[PAUSE] 12 seconds\n"
+        "Turn 2. STUDENT: hello\n"
+        f"{excerpts.CUT_POINT}\n"
+        "Turn 3. TUTOR: t1\n"
+        "Turn 4. STUDENT: s1\n"
+        "Turn 5. TUTOR: t2"
+    )
+    assert "<pause>" not in excerpt and "<screen_update>" not in excerpt
+
+
+def test_xml_a_model_writes_is_flat_in_the_excerpt_but_kept_in_the_rows():
+    moment = _chat_moment()
+    xml = '<screen_interaction actor="student">Student writes 4</screen_interaction>'
+    result = _chat_replay(moment, 2, ScriptedClient("t1", "t2"), ScriptedClient(xml))
+    assert result["generated_rows"][1]["text"] == xml  # the model's own text
+
+    record = R.build_record(moment, result, {"format": "chat"}, RELEASE)
+    excerpt = record["excerpts"][excerpts.FULL_KEY]["excerpt"]
+    # Its own unnumbered row, as in a human transcript; the tutor's next line
+    # takes the number the student's row had.
+    assert excerpt.endswith(
+        f"{excerpts.CUT_POINT}\n"
+        "Turn 3. TUTOR: t1\n"
+        "[SCREEN INTERACTION] Student writes 4\n"
+        "Turn 4. TUTOR: t2"
+    )
+    assert "<screen_interaction" not in excerpt
+    assert record["generated_rows"][1]["text"] == xml
+
+    # Flat-format records render exactly as before.
+    flat = R.build_record(moment, result, {"format": "flat"}, RELEASE)
+    assert xml in flat["excerpts"][excerpts.FULL_KEY]["excerpt"]

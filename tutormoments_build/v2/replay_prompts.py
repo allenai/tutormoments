@@ -3,6 +3,11 @@
 Prompts live in `prompts/v2/tutor/<version>/` and `prompts/v2/student/<version>/`.
 The newest version is the default. All of a version's files are read when it
 loads, so a missing file fails before any API call. See README.md, "Replays".
+
+The version also sets the format. Version 1 is flat: one prompt with the
+transcript as `Turn N. ROLE:` lines and a "respond as" instruction. Version 2
+and later are chat: a system prompt, with the conversation sent as
+user/assistant turns (see `chat_render`).
 """
 
 import re
@@ -18,15 +23,42 @@ TUTOR_PROMPT_ROOT = "prompts/v2/tutor"
 STUDENT_PROMPT_ROOT = "prompts/v2/student"
 
 # v1 also had an oracle tutor; it isn't offered here.
-TUTOR_MODES = ("plain", "scaffolding_rigor")
+TUTOR_MODES = ("plain", "scaffolding_rigor", "learnlm")
 
-_SHARED_FILES = {"joiner": "conversation_so_far.md", "respond": "respond.md"}
-TUTOR_FILES = {**{mode: f"{mode}.md" for mode in TUTOR_MODES}, **_SHARED_FILES}
-STUDENT_FILES = {
-    "oracle": "oracle.md",
-    "empty_reference": "empty_reference.md",
-    **_SHARED_FILES,
+FLAT = "flat"
+CHAT = "chat"
+
+_FLAT_FILES = {"joiner": "conversation_so_far.md", "respond": "respond.md"}
+_MODE_FILES = {mode: f"{mode}.md" for mode in TUTOR_MODES}
+TUTOR_FILES = {
+    FLAT: {**_MODE_FILES, **_FLAT_FILES},
+    CHAT: {
+        **_MODE_FILES,
+        "session_start": "session_start.md",
+        "awaiting_reply": "awaiting_reply.md",
+    },
 }
+STUDENT_FILES = {
+    FLAT: {
+        "oracle": "oracle.md",
+        "empty_reference": "empty_reference.md",
+        **_FLAT_FILES,
+    },
+    CHAT: {
+        "oracle": "oracle.md",
+        "empty_reference": "empty_reference.md",
+        "session_start": "session_start.md",
+    },
+}
+
+
+def prompt_format(version: str) -> str:
+    """`"flat"` for version 1, `"chat"` for version 2 and later."""
+    try:
+        number = int(version)
+    except ValueError:
+        raise ValueError(f"prompt version {version!r} is not a number") from None
+    return FLAT if number < 2 else CHAT
 
 
 @dataclass(frozen=True)
@@ -38,11 +70,16 @@ class RolePrompts:
     root: str
     texts: dict[str, str]
 
+    @property
+    def format(self) -> str:
+        """`"flat"` or `"chat"`, set by the version."""
+        return prompt_format(self.version)
 
-def _load(role: str, root: str, files: dict[str, str], version: str | None):
+
+def _load(role: str, root: str, files: dict[str, dict[str, str]], version):
     version = version or latest_prompt_version(root)
     texts = {}
-    for name, filename in files.items():
+    for name, filename in files[prompt_format(version)].items():
         path = f"{root}/{version}/{filename}"
         try:
             raw = resource_text(path)
@@ -97,14 +134,23 @@ def student_system_prompt(
     """The student's system prompt, with context, persona and reference filled in.
 
     With no reference transcript (the real conversation ends at the cut), the
-    version's `empty_reference.md` text is used.
+    version's `empty_reference.md` text is used. The caller renders the
+    reference in the version's format: `Turn N. ROLE:` rows for flat, and
+    `chat_render.reference_text` for chat.
     """
+    ref = reference_transcript or prompts.texts["empty_reference"]
+    if prompts.format == CHAT:
+        out = fill_context(
+            prompts.texts["oracle"], "{student_context}", student_context or ""
+        )
+        out = out.replace("{student_description}", persona or "")
+        return out.replace("{reference_transcript}", ref)
+
     out = prompts.texts["oracle"]
     out = fill_context(
         out, "[[NEXT_CONVERSATION_INFORMATION_HERE]]", student_context or ""
     )
     out = out.replace("[[PERSONA_DESCRIPTION_HERE]]", persona or "")
-    ref = reference_transcript or prompts.texts["empty_reference"]
     return out.replace("[[REFERENCE_TRANSCRIPT_HERE]]", ref)
 
 
@@ -115,8 +161,14 @@ def role_prompt(
 
     The head is the system prompt plus the transcript up to the cut. It is the same
     on every call in a replay, so it is sent as the cacheable prefix. The tail is
-    the turns generated so far plus the "respond as" instruction.
+    the turns generated so far plus the "respond as" instruction. Flat
+    versions only: chat versions send turns instead (see `chat_render`).
     """
+    if prompts.format != FLAT:
+        raise ValueError(
+            f"{prompts.role} prompts v{prompts.version} are chat-format; "
+            "role_prompt builds the flat (version 1) prompt only"
+        )
     head = f"{system_prompt}\n\n{prompts.texts['joiner']}\n\n{transcript_prefix}"
     tail = f"{extra}\n\n{prompts.texts['respond']}"
     return head, tail

@@ -19,7 +19,7 @@ def write(path, moment_ids):
 def test_plan_paths_follow_each_scripts_naming():
     (run,) = replay_pipeline.plan(["gemini-4-argon"], ["plain"], 3)
     assert run.replays == (
-        "outputs/v2_replays/gemini-4-argon/plain_v1/n3/student-gemini-4-argon_sp1.jsonl"
+        "outputs/v2_replays/gemini-4-argon/plain_v2/n3/student-gemini-4-argon_sp2.jsonl"
     )
     assert run.classification.startswith(run.replays[: -len(".jsonl")] + "__scorer-")
     assert run.taxonomy.startswith(run.classification[: -len(".jsonl")] + "__taxonomy-")
