@@ -8,21 +8,34 @@ from tutormoments_build.v2 import replay_config as RC
 # The exact settings each role sends. Changing a row here changes how replays
 # are run or scored, so it should only happen on purpose.
 EXPECTED = {
-    "student": {"include_thoughts": True, "thinking_level": "low"},
-    "scorer": {"include_thoughts": True, "thinking_level": "high"},
-    "traits": {"include_thoughts": True, "thinking_level": "high"},
+    "student": (
+        "gemini-4-argon",
+        "gemini",
+        {"include_thoughts": True, "thinking_level": "low"},
+    ),
+    "scorer": (
+        "claude-opus-5-5",
+        "anthropic",
+        {"thinking": {"type": "adaptive"}, "effort": "high"},
+    ),
+    "traits": (
+        "gemini-4-argon",
+        "gemini",
+        {"include_thoughts": True, "thinking_level": "high"},
+    ),
 }
 
 
 @pytest.mark.parametrize("role", RC.ROLES)
-def test_shipped_roles_run_argon_at_their_stated_parameters(role):
+def test_shipped_roles_run_at_their_stated_parameters(role):
     spec = RC.role_spec(role)
+    model, provider, thinking = EXPECTED[role]
 
-    assert spec.model == "gemini-4-argon"
-    assert spec.provider == "gemini"
-    assert spec.thinking == EXPECTED[role]
+    assert spec.model == model
+    assert spec.provider == provider
+    assert spec.thinking == thinking
     # And the client accepts them.
-    assert resolve_thinking(spec.model, spec.thinking).provider == "gemini"
+    assert resolve_thinking(spec.model, spec.thinking).provider == provider
 
 
 def test_poll_interval_is_read_from_the_block():

@@ -127,16 +127,19 @@ v2:
 # arm at that arm's own parameters; these blocks are the other roles.
 #   student -- the simulated student. Argon has no thinking-off level; low is
 #              its lowest.
-#   scorer  -- classifies the tutor's post-cut action. Identical to every
-#              earlier classify_excerpts Argon run, so replay and human labels
-#              are made at the same settings.
+#   scorer  -- classifies the tutor's post-cut action. Opus 5.5 at the
+#              settings of the `v2:` block above (its classify_excerpts runs),
+#              so replay and human labels are made at the same settings.
+#              Replays scored before 2026-12-16 used gemini-4-argon
+#              (include_thoughts, thinking_level high); their file names say so.
 #   traits  -- generates the frozen per-moment student personas.
-# include_thoughts is stated explicitly (it is Gemini's default whenever
-# thinking_level is set) so the config shows exactly what was sent.
+# For the Gemini roles, include_thoughts is stated explicitly (it is Gemini's
+# default whenever thinking_level is set) so the config shows exactly what was
+# sent.
 v2_replay:
   poll_interval: 60
   student: { model: gemini-4-argon, include_thoughts: true, thinking_level: low }
-  scorer:  { model: gemini-4-argon, include_thoughts: true, thinking_level: high }
+  scorer:  { model: claude-opus-5-5, thinking: { type: adaptive }, effort: high }
   traits:  { model: gemini-4-argon, include_thoughts: true, thinking_level: high }
 
 # Ground-truth build phase (dev-only `tutormoments dataset build-ground-truth`).

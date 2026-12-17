@@ -191,8 +191,10 @@ def test_both_stages_read_the_human_rounds_default_width_unless_asked(batches):
 
 def test_scorer_defaults_to_the_replay_block_and_overrides_like_classify_excerpts():
     default = CR.scorer_spec()
-    assert default.model == "gemini-4-argon"
-    assert default.thinking == {"include_thoughts": True, "thinking_level": "high"}
+    assert default.model == "claude-opus-5-5"
+    assert default.thinking == {"thinking": {"type": "adaptive"}, "effort": "high"}
+    # The same settings the human excerpts are classified at (`v2:` block).
+    assert default.thinking == C.phase_config().thinking
     # An override resolves exactly as classify_excerpts --model does.
     override = CR.scorer_spec("claude-opus-5")
     assert override.thinking == C.phase_config(model="claude-opus-5").thinking
@@ -225,7 +227,7 @@ def test_dry_run_makes_no_call(monkeypatch, tmp_path, capsys):
 def test_cli_writes_once_and_refuses_to_overwrite(monkeypatch, tmp_path, batches):
     path, code = _cli(monkeypatch, tmp_path)
     assert code == 0
-    out = CR.classification_path(path, "gemini-4-argon", PROMPTS.version, "20")
+    out = CR.classification_path(path, CR.scorer_spec().model, PROMPTS.version, "20")
     lines = open(out).read().splitlines()
     assert len(lines) == 4
     assert C.DESCRIPTION_KEY not in json.loads(lines[0])
