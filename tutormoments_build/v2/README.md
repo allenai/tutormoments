@@ -140,6 +140,6 @@ Other metrics:
 
 ```
 python -m tutormoments_build.v2.scoring <classification.jsonl> --taxonomy <taxonomy.jsonl> \
-    --human outputs/v2_predictions/gemini-4-argon/9/20/{dev,test}.jsonl \
+    --human outputs/v2_predictions/claude-opus-5-5/9/20/{dev,test}.jsonl \
     --human-taxonomy outputs/v2_taxonomy/claude-opus-5-5/2/20/{dev,test}.jsonl
 ```
