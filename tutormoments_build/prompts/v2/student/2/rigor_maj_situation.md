@@ -1,0 +1,1 @@
+- Student is likely capable of a challenge or a push for rigor from the tutor.

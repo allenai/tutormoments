@@ -1,0 +1,2 @@
+- Student may be capable of a challenge or a push for rigor from the tutor.
+- Student could also use some help and scaffolding from the tutor.
