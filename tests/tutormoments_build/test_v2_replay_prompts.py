@@ -36,7 +36,7 @@ def test_no_placeholder_survives_rendering(tutor, student):
 
 def test_the_newest_version_is_the_default():
     assert RP.load_tutor_prompts().version == "2"
-    assert RP.load_student_prompts().version == "2"
+    assert RP.load_student_prompts().version == "3"
 
 
 def test_v1s_oracle_tutor_is_not_offered(tutor):
