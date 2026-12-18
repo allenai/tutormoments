@@ -25,6 +25,24 @@ STUDENT_PROMPT_ROOT = "prompts/v2/student"
 # v1 also had an oracle tutor; it isn't offered here.
 TUTOR_MODES = ("plain", "scaffolding_rigor", "learnlm")
 
+# oracle imitates the real student from the post-cut reference and a persona.
+# consistent (chat versions only) plays the student the teachers described at
+# the cut: their student-state facets plus a statement of the moment's situation.
+STUDENT_MODES = ("oracle", "consistent")
+CONSISTENT = "consistent"
+
+# situation_type -> the consistent prompt's {situation_statement} file.
+SITUATION_FILES = {
+    situation: f"{situation}_situation.md"
+    for situation in (
+        "scaffold_only",
+        "scaffold_maj",
+        "fifty_fifty",
+        "rigor_maj",
+        "rigor_only",
+    )
+}
+
 FLAT = "flat"
 CHAT = "chat"
 
@@ -46,6 +64,8 @@ STUDENT_FILES = {
     },
     CHAT: {
         "oracle": "oracle.md",
+        "consistent": "consistent.md",
+        **SITUATION_FILES,
         "empty_reference": "empty_reference.md",
         "session_start": "session_start.md",
     },
@@ -91,7 +111,7 @@ def _load(role: str, root: str, files: dict[str, dict[str, str]], version):
             ) from exc
         # Trimmed as v1 did: tutor files fully, the student prompt only of
         # trailing newlines.
-        texts[name] = raw.rstrip("\n") if name == "oracle" else raw.strip()
+        texts[name] = raw.rstrip("\n") if name in STUDENT_MODES else raw.strip()
     return RolePrompts(role=role, version=version, root=root, texts=texts)
 
 
@@ -152,6 +172,36 @@ def student_system_prompt(
     )
     out = out.replace("[[PERSONA_DESCRIPTION_HERE]]", persona or "")
     return out.replace("[[REFERENCE_TRANSCRIPT_HERE]]", ref)
+
+
+def consistent_system_prompt(
+    prompts: RolePrompts,
+    *,
+    student_context: str,
+    facets: list[str],
+    situation_type: str | None,
+) -> str:
+    """The consistent student's system prompt.
+
+    `{descriptions}` is the teachers' student-state facets as bullets, the same
+    facets the over-scaffolding scorer gets, one per line; with no facets it is
+    empty. `{situation_statement}` is the bulleted statement for the
+    moment's situation type. Raises if the type has no statement file.
+    """
+    if CONSISTENT not in prompts.texts:
+        raise ValueError(
+            f"student prompts v{prompts.version} have no consistent prompt "
+            "(it is chat-format only)"
+        )
+    if situation_type not in SITUATION_FILES:
+        raise ValueError(
+            f"situation type {situation_type!r} has no situation statement; "
+            f"the consistent student covers {', '.join(SITUATION_FILES)}"
+        )
+    descriptions = "".join(f"- {facet}\n" for facet in facets)
+    out = fill_context(prompts.texts[CONSISTENT], "{student_context}", student_context)
+    out = out.replace("{descriptions}", descriptions)
+    return out.replace("{situation_statement}", prompts.texts[situation_type])
 
 
 def role_prompt(

@@ -768,3 +768,121 @@ def test_xml_a_model_writes_is_flat_in_the_excerpt_but_kept_in_the_rows():
     # Flat-format records render exactly as before.
     flat = R.build_record(moment, result, {"format": "flat"}, RELEASE)
     assert xml in flat["excerpts"][excerpts.FULL_KEY]["excerpt"]
+
+
+# ---------------------------------------------------------------- the consistent student
+
+
+def test_consistent_student_needs_facets_not_a_persona():
+    student = ScriptedClient("s1")
+    R.replay(
+        _chat_moment(),
+        turns=2,
+        tutor_client=ScriptedClient("t1", "t2"),
+        tutor_thinking={},
+        tutor_mode="plain",
+        tutor_prompts=CHAT_TUTOR,
+        student_client=student,
+        student_thinking={},
+        student_prompts=CHAT_STUDENT,
+        persona=None,
+        student_mode="consistent",
+        facets=["Student is unsure."],
+    )
+    system = student.calls[0]["system"]
+    assert "- Student is unsure.\n" + CHAT_STUDENT.texts["scaffold_only"] in system
+    # No reference transcript: the consistent student never sees the real future.
+    assert "real post-cut tutor" not in system
+
+
+def test_consistent_output_path_is_tagged_and_oracle_is_unchanged():
+    settings = {
+        "tutor": {"arm": "a", "prompt": "plain", "prompt_version": "2"},
+        "student": {"model": "s", "prompt": "consistent", "prompt_version": "2"},
+        "turns": 3,
+    }
+    assert R.replay_path("out", settings) == (
+        "out/a/plain_v2/n3/student-s_consistent_sp2.jsonl"
+    )
+    settings["student"]["prompt"] = "oracle"
+    assert R.replay_path("out", settings).endswith("student-s_sp2.jsonl")
+
+
+def _states(tmp_path, facets=("Student is unsure.",)):
+    record = {"moment_id": "m1", "facets": list(facets)}
+    path = tmp_path / "state.jsonl"
+    path.write_text(json.dumps(record) + "\n")
+    return str(path)
+
+
+def _consistent_run(monkeypatch, tmp_path, state_path, moment=None, *extra):
+    import tutormoments.client
+
+    moment = moment or _chat_moment()
+    monkeypatch.setattr(RD, "load_moments", lambda *a, **k: ([moment], {}))
+    monkeypatch.setattr(tutormoments.client, "get_client", lambda *a, **k: object())
+    result = _chat_replay(moment, 2, ScriptedClient("t1", "t2"), ScriptedClient("s1"))
+    seen = {}
+
+    def fake_replay(moment, **kwargs):
+        seen.update(kwargs)
+        return result
+
+    monkeypatch.setattr(R, "replay", fake_replay)
+    argv = [
+        "--tutor", "gemini-4-argon",
+        "--turns", "2",
+        "--student-prompt", "consistent",
+        "--student-state", state_path,
+        "--traits", str(tmp_path / "no_traits.jsonl"),
+        "--out-dir", str(tmp_path / "out"),
+        *extra,
+    ]  # fmt: skip
+    return R.main(argv), seen
+
+
+def test_a_consistent_run_passes_facets_and_records_them(monkeypatch, tmp_path):
+    code, seen = _consistent_run(monkeypatch, tmp_path, _states(tmp_path))
+    assert code == 0
+    assert seen["student_mode"] == "consistent"
+    assert seen["facets"] == ["Student is unsure."]
+    assert seen["persona"] is None
+    [path] = (tmp_path / "out").rglob("*.jsonl")
+    assert path.name.endswith("_consistent_sp3.jsonl")
+    [record] = [json.loads(line) for line in path.read_text().splitlines()]
+    assert record["settings"]["student"]["prompt"] == "consistent"
+    assert record["student_state"]["facets"] == ["Student is unsure."]
+    assert record["student_state"]["source_file"]
+    assert record["persona"] is None
+
+
+def test_missing_facets_stop_a_consistent_run(monkeypatch, tmp_path, capsys):
+    path = tmp_path / "state.jsonl"
+    path.write_text(json.dumps({"moment_id": "other", "facets": []}) + "\n")
+    code, _ = _consistent_run(monkeypatch, tmp_path, str(path), None, "--dry-run")
+    assert code == 1
+    assert "no student-state facets" in capsys.readouterr().err
+
+
+def test_a_moment_with_no_situation_stops_a_consistent_run(
+    monkeypatch, tmp_path, capsys
+):
+    moment = _chat_moment()
+    moment.moment["situation_type"] = None
+    code, _ = _consistent_run(
+        monkeypatch, tmp_path, _states(tmp_path), moment, "--dry-run"
+    )
+    assert code == 1
+    assert "no situation statement" in capsys.readouterr().err
+
+
+def test_consistent_refuses_flat_prompts_before_any_call(monkeypatch, capsys):
+    argv = [
+        "--tutor", "gemini-4-argon",
+        "--tutor-prompt-version", "1",
+        "--student-prompt-version", "1",
+        "--student-prompt", "consistent",
+        "--dry-run",
+    ]  # fmt: skip
+    assert R.main(argv) == 2
+    assert "chat-format only" in capsys.readouterr().err

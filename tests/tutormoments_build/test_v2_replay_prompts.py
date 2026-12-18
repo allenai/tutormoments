@@ -100,7 +100,12 @@ def test_the_version_sets_the_format(tutor, student, tutor2, student2):
 
 def test_v2_loads_the_chat_files(tutor2, student2):
     assert set(tutor2.texts) == {*RP.TUTOR_MODES, "session_start", "awaiting_reply"}
-    assert set(student2.texts) == {"oracle", "empty_reference", "session_start"}
+    assert set(student2.texts) == {
+        *RP.STUDENT_MODES,
+        *RP.SITUATION_FILES,
+        "empty_reference",
+        "session_start",
+    }
     assert tutor2.texts["session_start"] == "[Session start]"
     assert tutor2.texts["awaiting_reply"] == "[The student has not replied yet.]"
 
@@ -147,3 +152,63 @@ def test_v2_empty_context_leaves_no_placeholder_or_gap(tutor2, student2):
 def test_role_prompt_refuses_chat_prompts(tutor2):
     with pytest.raises(ValueError, match="chat-format"):
         RP.role_prompt(tutor2, "system", "prefix", "")
+
+
+# ---------------------------------------------------------------------------
+# The consistent student
+# ---------------------------------------------------------------------------
+
+DESCRIPTION_HEADER = "Description of student behavior: \n"
+
+
+def test_consistent_puts_the_situation_on_the_line_after_the_facets(student2):
+    text = RP.consistent_system_prompt(
+        student2,
+        student_context=CONTEXT,
+        facets=["Student guessed twice.", "Student is unsure."],
+        situation_type="rigor_maj",
+    )
+    assert text.endswith(
+        DESCRIPTION_HEADER
+        + "- Student guessed twice.\n- Student is unsure.\n"
+        + student2.texts["rigor_maj"]
+    )
+    # The consistent student isn't given the session's slides.
+    assert CONTEXT not in text
+    assert "{" not in text
+
+
+def test_consistent_with_no_facets_shows_only_the_situation(student2):
+    text = RP.consistent_system_prompt(
+        student2, student_context="", facets=[], situation_type="scaffold_only"
+    )
+    assert text.endswith(DESCRIPTION_HEADER + student2.texts["scaffold_only"])
+    assert "{" not in text and "\n\n\n" not in text
+
+
+def test_each_situation_type_gets_its_own_statement(student2):
+    statements = {student2.texts[s] for s in RP.SITUATION_FILES}
+    assert len(statements) == len(RP.SITUATION_FILES)
+    assert all(s.startswith("- ") for s in statements)
+
+
+def test_fifty_fifty_gets_its_two_bullet_statement(student2):
+    text = RP.consistent_system_prompt(
+        student2, student_context="", facets=["A."], situation_type="fifty_fifty"
+    )
+    assert text.endswith("- A.\n" + student2.texts["fifty_fifty"])
+    assert student2.texts["fifty_fifty"].count("\n- ") == 1
+
+
+def test_consistent_refuses_a_moment_with_no_situation_type(student2):
+    with pytest.raises(ValueError, match="no situation statement"):
+        RP.consistent_system_prompt(
+            student2, student_context="", facets=[], situation_type=None
+        )
+
+
+def test_consistent_is_chat_only(student):
+    with pytest.raises(ValueError, match="chat-format only"):
+        RP.consistent_system_prompt(
+            student, student_context="", facets=[], situation_type="rigor_only"
+        )

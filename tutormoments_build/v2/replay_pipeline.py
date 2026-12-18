@@ -61,7 +61,13 @@ class Run:
     taxonomy: str
 
 
-def plan(arms, prompts, turns: int, out_dir: str = replays.DEFAULT_OUT_DIR):
+def plan(
+    arms,
+    prompts,
+    turns: int,
+    out_dir: str = replays.DEFAULT_OUT_DIR,
+    student_prompt: str = "oracle",
+):
     """The runs, with every file path resolved from the scripts' defaults."""
     from tutormoments.config import resolve_arm
 
@@ -78,7 +84,13 @@ def plan(arms, prompts, turns: int, out_dir: str = replays.DEFAULT_OUT_DIR):
         arm = resolve_arm(name)
         for prompt in prompts:
             settings = replays.settings_for(
-                arm, prompt, tutor_prompts, student, student_prompts, turns
+                arm,
+                prompt,
+                tutor_prompts,
+                student,
+                student_prompts,
+                turns,
+                student_prompt,
             )
             replay_file = replays.replay_path(out_dir, settings)
             classification = classify_replays.classification_path(
@@ -158,6 +170,8 @@ def run_one(run: Run, args) -> bool:
         run.prompt,
         "--turns",
         str(args.turns),
+        "--student-prompt",
+        args.student_prompt,
         "--concurrency",
         str(args.concurrency),
         *log_args(args),
@@ -235,6 +249,12 @@ def build_parser() -> argparse.ArgumentParser:
         choices=replay_prompts.TUTOR_MODES,
     )
     parser.add_argument("--turns", type=int, default=1, metavar="N")
+    parser.add_argument(
+        "--student-prompt",
+        default="oracle",
+        choices=replay_prompts.STUDENT_MODES,
+        help="The simulated student (see replays --student-prompt)",
+    )
     parser.add_argument("--concurrency", type=int, default=4, metavar="N")
     parser.add_argument(
         "--limit", type=int, default=None, metavar="N", help="First N moments only"
@@ -254,7 +274,9 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     setup_logging(level=args.log_level, log_file=args.log_file)
-    runs = plan(args.tutor, args.tutor_prompt, args.turns)
+    runs = plan(
+        args.tutor, args.tutor_prompt, args.turns, student_prompt=args.student_prompt
+    )
     done, failed = [], []
     for run in runs:
         (done if run_one(run, args) else failed).append(run)

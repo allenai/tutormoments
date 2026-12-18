@@ -25,6 +25,25 @@ def test_plan_paths_follow_each_scripts_naming():
     assert run.taxonomy.startswith(run.classification[: -len(".jsonl")] + "__taxonomy-")
 
 
+def test_plan_names_the_consistent_students_own_files():
+    (run,) = replay_pipeline.plan(
+        ["gemini-4-argon"], ["plain"], 3, student_prompt="consistent"
+    )
+    assert run.replays.endswith("/student-gemini-4-argon_consistent_sp3.jsonl")
+    assert run.taxonomy.startswith(run.replays[: -len(".jsonl")] + "__scorer-")
+
+
+def test_pipeline_passes_the_student_prompt_to_replays():
+    args = replay_pipeline.build_parser().parse_args(
+        ["--tutor", "x", "--student-prompt", "consistent"]
+    )
+    assert args.student_prompt == "consistent"
+    assert (
+        replay_pipeline.build_parser().parse_args(["--tutor", "x"]).student_prompt
+        == "oracle"
+    )
+
+
 def test_plan_covers_every_arm_and_prompt():
     runs = replay_pipeline.plan(
         ["gemini-4-argon", "claude-sonnet-5-5"], ["plain", "scaffolding_rigor"], 1

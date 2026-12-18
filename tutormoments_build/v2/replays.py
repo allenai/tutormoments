@@ -28,6 +28,7 @@ from tutormoments.logging_setup import logging_args_parent, setup_logging
 from tutormoments.usage import add_usage
 from tutormoments_build.v2 import (
     chat_render,
+    classify_excerpts,
     excerpts,
     jsonl_runs,
     release_data,
@@ -217,12 +218,17 @@ def replay(
     student_thinking: dict,
     student_prompts: replay_prompts.RolePrompts,
     persona: str | None,
+    student_mode: str = "oracle",
+    facets: list[str] | None = None,
 ) -> dict:
     """Run one replay and return its generated rows, calls, usage and how it ended.
 
     The tutor speaks first, then student and tutor alternate until there are
     `turns` tutor turns. It stops early if the tutor sends `[END]` or
     `[PROBLEM_CHANGE]`. An empty reply is recorded as "...", as in v1.
+
+    The oracle student needs `persona`; the consistent student needs `facets`
+    (the moment's student-state facets, possibly empty) instead.
     """
     if turns < 1:
         raise ValueError("a replay needs at least one tutor turn")
@@ -236,7 +242,16 @@ def replay(
         tutor_prompts, tutor_mode, context
     )
     student_system = None
-    if turns > 1:
+    if turns > 1 and student_mode == replay_prompts.CONSISTENT:
+        if facets is None:
+            raise ValueError(f"moment {moment.moment_id} has no student-state facets")
+        student_system = replay_prompts.consistent_system_prompt(
+            student_prompts,
+            student_context=context,
+            facets=facets,
+            situation_type=moment.moment.get("situation_type"),
+        )
+    elif turns > 1:
         if not persona:
             raise ValueError(f"moment {moment.moment_id} has no persona")
         student_system = replay_prompts.student_system_prompt(
@@ -366,6 +381,7 @@ def build_record(
     settings: dict,
     release: dict | None = None,
     persona: dict | None = None,
+    student_state: dict | None = None,
 ) -> dict:
     m = moment.moment
     rows = result["generated_rows"]
@@ -402,6 +418,9 @@ def build_record(
         "release": release,
         # The persona the student played (traits.persona_provenance); None at N=1.
         "persona": persona,
+        # The consistent student's facets and their source file
+        # (student_state_provenance); None for the oracle student and at N=1.
+        "student_state": student_state,
         "generated_at": jsonl_runs.utc_now(),
     }
 
@@ -411,8 +430,22 @@ def build_record(
 # ===========================================================================
 
 
+def student_state_provenance(state: dict) -> dict:
+    """What a replay records of the student-state record it was given."""
+    return {
+        "facets": state["facets"],
+        "source_file": state[classify_excerpts.STATE_SOURCE_KEY],
+    }
+
+
 def settings_for(
-    arm, tutor_mode, tutor_prompts, student, student_prompts, turns
+    arm,
+    tutor_mode,
+    tutor_prompts,
+    student,
+    student_prompts,
+    turns,
+    student_mode="oracle",
 ) -> dict:
     """The settings that define a replay run, stored on every record."""
     return {
@@ -426,7 +459,7 @@ def settings_for(
         "student": {
             "model": student.model,
             "thinking": student.thinking,
-            "prompt": "oracle",
+            "prompt": student_mode,
             "prompt_version": student_prompts.version,
         },
         "turns": turns,
@@ -437,12 +470,15 @@ def settings_for(
 def replay_path(out_dir: str, settings: dict) -> str:
     """Where a run's replays are written (see README.md, "Replays")."""
     tutor, student = settings["tutor"], settings["student"]
+    # The oracle student keeps the name it had before other student prompts.
+    mode = student.get("prompt", "oracle")
+    tag = "" if mode == "oracle" else f"_{mode}"
     return os.path.join(
         out_dir,
         tutor["arm"],
         f"{tutor['prompt']}_v{tutor['prompt_version']}",
         f"n{settings['turns']}",
-        f"student-{student['model']}_sp{student['prompt_version']}.jsonl",
+        f"student-{student['model']}{tag}_sp{student['prompt_version']}.jsonl",
     )
 
 
@@ -473,6 +509,20 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         metavar="N",
         help="Default: the newest under prompts/v2/tutor/",
+    )
+    parser.add_argument(
+        "--student-prompt",
+        default="oracle",
+        choices=replay_prompts.STUDENT_MODES,
+        help="oracle: imitate the real student from the post-cut reference and a "
+        "persona. consistent (chat versions): play the student the teachers "
+        "described, from --student-state and the situation type",
+    )
+    parser.add_argument(
+        "--student-state",
+        default=classify_excerpts.DEFAULT_STUDENT_STATE,
+        metavar="FILE",
+        help="decompose_situation.py's facets, for --student-prompt consistent",
     )
     parser.add_argument(
         "--student-prompt-version",
@@ -562,13 +612,27 @@ def main(argv: list[str] | None = None) -> int:
     except ValueError as error:
         print(error, file=sys.stderr)
         return 2
+    consistent = args.student_prompt == replay_prompts.CONSISTENT
+    if consistent and fmt != replay_prompts.CHAT:
+        print(
+            f"the consistent student prompt is chat-format only; student prompts "
+            f"v{student_prompts.version} are {fmt}",
+            file=sys.stderr,
+        )
+        return 2
+    multi = args.turns > 1
     moments, dropped = replay_data.load_moments(
         args.ground_truth, args.transcripts, args.slides
     )
     release = replay_data.release_provenance(
         args.ground_truth, args.transcripts, args.slides
     )
-    personas = traits.load_traits(args.traits) if args.turns > 1 else {}
+    personas = traits.load_traits(args.traits) if multi and not consistent else {}
+    states = (
+        classify_excerpts.load_student_state(args.student_state)
+        if multi and consistent
+        else {}
+    )
 
     if args.show_prompt:
         moment = _find(moments, args.show_prompt)
@@ -595,7 +659,13 @@ def main(argv: list[str] | None = None) -> int:
     incomplete = False
     for arm in arms:
         settings = settings_for(
-            arm, args.tutor_prompt, tutor_prompts, student, student_prompts, args.turns
+            arm,
+            args.tutor_prompt,
+            tutor_prompts,
+            student,
+            student_prompts,
+            args.turns,
+            args.student_prompt,
         )
         path = replay_path(args.out_dir, settings)
 
@@ -622,7 +692,30 @@ def main(argv: list[str] | None = None) -> int:
             todo = random.Random(args.seed).sample(todo, min(args.sample, len(todo)))
         if args.limit is not None:
             todo = todo[: args.limit]
-        if args.turns > 1:
+        if multi and consistent:
+            missing = [m.moment_id for m in todo if m.moment_id not in states]
+            if missing:
+                print(
+                    f"{len(missing)} moment(s) have no student-state facets in "
+                    f"{args.student_state} (e.g. {missing[0]}); run `python -m "
+                    "tutormoments_build.v2.decompose_situation`",
+                    file=sys.stderr,
+                )
+                return 1
+            unstated = [
+                m.moment_id
+                for m in todo
+                if m.moment.get("situation_type") not in replay_prompts.SITUATION_FILES
+            ]
+            if unstated:
+                print(
+                    f"{len(unstated)} moment(s) have a situation type with no "
+                    f"situation statement (e.g. {unstated[0]}); the consistent "
+                    f"student covers {', '.join(replay_prompts.SITUATION_FILES)}",
+                    file=sys.stderr,
+                )
+                return 1
+        elif multi:
             missing = [m.moment_id for m in todo if m.moment_id not in personas]
             if missing:
                 print(
@@ -671,7 +764,7 @@ def main(argv: list[str] | None = None) -> int:
             f"replays: tutor {arm.name} ({arm.model} {arm.thinking}), "
             f"prompt {args.tutor_prompt} v{tutor_prompts.version}, N={args.turns}, "
             f"{fmt} format\n"
-            f"  student: {student.model} {student.thinking}, oracle "
+            f"  student: {student.model} {student.thinking}, {args.student_prompt} "
             f"v{student_prompts.version}"
             + ("" if args.turns > 1 else " (not called at N=1)")
             + f"\n  moments: {len(moments)} located"
@@ -706,16 +799,25 @@ def main(argv: list[str] | None = None) -> int:
                 student_prompts=student_prompts,
                 persona=(
                     traits.persona_for(personas, moment.moment_id)
-                    if args.turns > 1
+                    if multi and not consistent
                     else None
+                ),
+                student_mode=args.student_prompt,
+                facets=(
+                    states[moment.moment_id]["facets"] if multi and consistent else None
                 ),
             )
             persona = (
                 traits.persona_provenance(personas[moment.moment_id])
-                if args.turns > 1
+                if multi and not consistent
                 else None
             )
-            return build_record(moment, result, settings, release, persona)
+            state = (
+                student_state_provenance(states[moment.moment_id])
+                if multi and consistent
+                else None
+            )
+            return build_record(moment, result, settings, release, persona, state)
 
         written = jsonl_runs.run(
             todo,
