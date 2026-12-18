@@ -886,3 +886,109 @@ def test_consistent_refuses_flat_prompts_before_any_call(monkeypatch, capsys):
     ]  # fmt: skip
     assert R.main(argv) == 2
     assert "chat-format only" in capsys.readouterr().err
+
+
+# ---------------------------------------------------------------- the finetuned student
+
+
+class FakeFinetuned:
+    """Stands in for FinetunedStudent; records the turns it is given."""
+
+    def __init__(self, *texts):
+        self.texts = list(texts)
+        self.seen = []
+
+    def next_turn(self, turns):
+        from tutormoments_build.v2.finetuned_student import Reply
+
+        self.seen.append(list(turns))
+        return Reply(
+            self.texts.pop(0), ["Five Five Five Five Five"], {"input_tokens": 9}
+        )
+
+
+def test_finetuned_student_gets_plain_turns_with_flattened_screen_xml():
+    student = FakeFinetuned("um, nine?")
+    tutor = ScriptedClient(
+        '<screen_interaction actor="tutor">draws</screen_interaction>\nhow many?', "t2"
+    )
+    result = R.replay(
+        _chat_moment(),
+        turns=2,
+        tutor_client=tutor,
+        tutor_thinking={},
+        tutor_mode="plain",
+        tutor_prompts=CHAT_TUTOR,
+        student_client=student,
+        student_thinking=None,
+        student_prompts=CHAT_STUDENT,
+        persona=None,
+        student_mode="finetuned",
+    )
+    (turns,) = student.seen
+    assert turns[-2:] == [
+        ("Note", "[SCREEN INTERACTION] draws"),
+        ("Tutor", "how many?"),
+    ]
+    assert ("Student", "hello") in turns  # the real student's turn before the cut
+    assert [r["text"] for r in result["generated_rows"] if r["role"] == "STUDENT"] == [
+        "um, nine?"
+    ]
+    (call,) = [c for c in result["calls"] if c["role"] == "student"]
+    assert call["rejected"] == ["Five Five Five Five Five"]
+    assert result["usage"]["student"]["input_tokens"] == 9
+
+
+def test_a_finetuned_reply_is_one_turn_even_with_a_delimiter():
+    result = R.replay(
+        _chat_moment(),
+        turns=2,
+        tutor_client=ScriptedClient("t1", "t2"),
+        tutor_thinking={},
+        tutor_mode="plain",
+        tutor_prompts=CHAT_TUTOR,
+        student_client=FakeFinetuned("four [NEW_MESSAGE] no, five"),
+        student_thinking=None,
+        student_prompts=CHAT_STUDENT,
+        persona=None,
+        student_mode="finetuned",
+    )
+    student_rows = [r for r in result["generated_rows"] if r["role"] == "STUDENT"]
+    assert [r["text"] for r in student_rows] == ["four [NEW_MESSAGE] no, five"]
+
+
+def test_finetuned_settings_name_the_model_and_its_own_path():
+    from tutormoments_build.v2 import finetuned_student
+
+    arm = SimpleNamespace(name="a", model="m", thinking={})
+    student = SimpleNamespace(model="gemini-4-argon", thinking={})
+    fs = finetuned_student.load_settings()
+    settings = R.settings_for(
+        arm, "plain", CHAT_TUTOR, student, CHAT_STUDENT, 3, "finetuned", fs
+    )
+    assert settings["student"]["repository"] == "tutormoments-sim/qwen3-8b-next-turn-v2"
+    assert settings["student"]["revision"] == fs["revision"]
+    assert R.replay_path("out", settings) == (
+        "out/a/plain_v2/n3/student-qwen3-8b-next-turn-v2_finetuned_sp1.jsonl"
+    )
+
+
+def test_finetuned_dry_run_needs_no_personas_or_endpoint(monkeypatch, tmp_path, capsys):
+    import tutormoments.client
+
+    monkeypatch.setattr(RD, "load_moments", lambda *a, **k: ([_chat_moment()], {}))
+    monkeypatch.setattr(
+        tutormoments.client, "get_client", lambda *a, **k: pytest.fail("no client")
+    )
+    argv = [
+        "--tutor", "gemini-4-argon",
+        "--turns", "3",
+        "--student-prompt", "finetuned",
+        "--traits", str(tmp_path / "none.jsonl"),
+        "--out-dir", str(tmp_path),
+        "--dry-run",
+    ]  # fmt: skip
+    assert R.main(argv) == 0
+    out = capsys.readouterr().out
+    assert "student: tutormoments-sim/qwen3-8b-next-turn-v2" in out
+    assert "student-qwen3-8b-next-turn-v2_finetuned_sp1.jsonl" in out

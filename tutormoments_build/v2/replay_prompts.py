@@ -28,8 +28,11 @@ TUTOR_MODES = ("plain", "scaffolding_rigor", "learnlm")
 # oracle imitates the real student from the post-cut reference and a persona.
 # consistent (chat versions only) plays the student the teachers described at
 # the cut: their student-state facets plus a statement of the moment's situation.
-STUDENT_MODES = ("oracle", "consistent")
+# finetuned is a model trained to continue the transcript as the student
+# (`finetuned_student`); it takes none of these prompt files.
+STUDENT_MODES = ("oracle", "consistent", "finetuned")
 CONSISTENT = "consistent"
+FINETUNED = "finetuned"
 
 # situation_type -> the consistent prompt's {situation_statement} file.
 SITUATION_FILES = {

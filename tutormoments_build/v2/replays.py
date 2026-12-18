@@ -30,6 +30,7 @@ from tutormoments_build.v2 import (
     chat_render,
     classify_excerpts,
     excerpts,
+    finetuned_student,
     jsonl_runs,
     release_data,
     replay_config,
@@ -228,7 +229,9 @@ def replay(
     `[PROBLEM_CHANGE]`. An empty reply is recorded as "...", as in v1.
 
     The oracle student needs `persona`; the consistent student needs `facets`
-    (the moment's student-state facets, possibly empty) instead.
+    (the moment's student-state facets, possibly empty) instead. The finetuned
+    student needs neither: `student_client` is a `FinetunedStudent`, given the
+    transcript so far as plain turns.
     """
     if turns < 1:
         raise ValueError("a replay needs at least one tutor turn")
@@ -242,7 +245,9 @@ def replay(
         tutor_prompts, tutor_mode, context
     )
     student_system = None
-    if turns > 1 and student_mode == replay_prompts.CONSISTENT:
+    if student_mode == replay_prompts.FINETUNED:
+        pass
+    elif turns > 1 and student_mode == replay_prompts.CONSISTENT:
         if facets is None:
             raise ValueError(f"moment {moment.moment_id} has no student-state facets")
         student_system = replay_prompts.consistent_system_prompt(
@@ -268,6 +273,24 @@ def replay(
     usage = {"tutor": {}, "student": {}}
 
     def call(role, client, thinking, prompts, system):
+        if role == "student" and student_mode == replay_prompts.FINETUNED:
+            generated = (
+                chat_render.flat_rows(rows) if fmt == replay_prompts.CHAT else rows
+            )
+            reply = client.next_turn(
+                finetuned_student.turns_from_rows(prefix_rows + generated)
+            )
+            add_usage(usage[role], reply.usage)
+            calls.append(
+                {
+                    "role": role,
+                    "text": reply.text,
+                    "usage": reply.usage,
+                    # Stuck samples resampled away (the model card's rules).
+                    "rejected": reply.rejected,
+                }
+            )
+            return reply.text
         if fmt == replay_prompts.CHAT:
             build = tutor_chat if role == "tutor" else student_chat
             messages, through = build(prefix_rows, rows, prompts)
@@ -319,7 +342,11 @@ def replay(
         raw = call(
             "student", student_client, student_thinking, student_prompts, student_system
         )
-        append("student", split_messages(raw) or [EMPTY_TURN])
+        if student_mode == replay_prompts.FINETUNED:
+            # One turn, as the model's own `simulate` keeps it: never split.
+            append("student", [raw] if raw.strip() else [EMPTY_TURN])
+        else:
+            append("student", split_messages(raw) or [EMPTY_TURN])
 
     tutor_turns = sum(c["role"] == "tutor" for c in calls)
     return {
@@ -446,8 +473,32 @@ def settings_for(
     student_prompts,
     turns,
     student_mode="oracle",
+    finetuned=None,
 ) -> dict:
-    """The settings that define a replay run, stored on every record."""
+    """The settings that define a replay run, stored on every record.
+
+    `finetuned`: the finetuned student's settings (`finetuned_student.yaml`),
+    which replace the configured student's.
+    """
+    student_block = {
+        "model": student.model,
+        "thinking": student.thinking,
+        "prompt": student_mode,
+        "prompt_version": student_prompts.version,
+    }
+    if finetuned is not None:
+        student_block = {
+            "model": finetuned_student.short_name(finetuned),
+            "repository": finetuned["model"],
+            "revision": finetuned["revision"],
+            "serving": finetuned["serving"],
+            "thinking": None,
+            "decoding": finetuned["decoding"],
+            "resample": finetuned["resample"],
+            "max_words": finetuned["max_words"],
+            "prompt": student_mode,
+            "prompt_version": finetuned["prompt_version"],
+        }
     return {
         "tutor": {
             "arm": arm.name,
@@ -456,12 +507,7 @@ def settings_for(
             "prompt": tutor_mode,
             "prompt_version": tutor_prompts.version,
         },
-        "student": {
-            "model": student.model,
-            "thinking": student.thinking,
-            "prompt": student_mode,
-            "prompt_version": student_prompts.version,
-        },
+        "student": student_block,
         "turns": turns,
         "format": run_format(tutor_prompts, student_prompts),
     }
@@ -516,7 +562,8 @@ def build_parser() -> argparse.ArgumentParser:
         choices=replay_prompts.STUDENT_MODES,
         help="oracle: imitate the real student from the post-cut reference and a "
         "persona. consistent (chat versions): play the student the teachers "
-        "described, from --student-state and the situation type",
+        "described, from --student-state and the situation type. finetuned: the "
+        "fine-tuned next-turn model (finetuned_student.yaml)",
     )
     parser.add_argument(
         "--student-state",
@@ -620,6 +667,8 @@ def main(argv: list[str] | None = None) -> int:
             file=sys.stderr,
         )
         return 2
+    finetuned = args.student_prompt == replay_prompts.FINETUNED
+    finetuned_settings = finetuned_student.load_settings() if finetuned else None
     multi = args.turns > 1
     moments, dropped = replay_data.load_moments(
         args.ground_truth, args.transcripts, args.slides
@@ -627,7 +676,8 @@ def main(argv: list[str] | None = None) -> int:
     release = replay_data.release_provenance(
         args.ground_truth, args.transcripts, args.slides
     )
-    personas = traits.load_traits(args.traits) if multi and not consistent else {}
+    oracle = args.student_prompt == "oracle"
+    personas = traits.load_traits(args.traits) if multi and oracle else {}
     states = (
         classify_excerpts.load_student_state(args.student_state)
         if multi and consistent
@@ -666,6 +716,7 @@ def main(argv: list[str] | None = None) -> int:
             student_prompts,
             args.turns,
             args.student_prompt,
+            finetuned_settings,
         )
         path = replay_path(args.out_dir, settings)
 
@@ -715,7 +766,7 @@ def main(argv: list[str] | None = None) -> int:
                     file=sys.stderr,
                 )
                 return 1
-        elif multi:
+        elif multi and oracle:
             missing = [m.moment_id for m in todo if m.moment_id not in personas]
             if missing:
                 print(
@@ -764,8 +815,14 @@ def main(argv: list[str] | None = None) -> int:
             f"replays: tutor {arm.name} ({arm.model} {arm.thinking}), "
             f"prompt {args.tutor_prompt} v{tutor_prompts.version}, N={args.turns}, "
             f"{fmt} format\n"
-            f"  student: {student.model} {student.thinking}, {args.student_prompt} "
-            f"v{student_prompts.version}"
+            + (
+                f"  student: {finetuned_settings['model']} "
+                f"@{finetuned_settings['revision'][:8]}, finetuned "
+                f"v{finetuned_settings['prompt_version']}"
+                if finetuned
+                else f"  student: {student.model} {student.thinking}, "
+                f"{args.student_prompt} v{student_prompts.version}"
+            )
             + ("" if args.turns > 1 else " (not called at N=1)")
             + f"\n  moments: {len(moments)} located"
             + (f", dropped {dict(dropped)}" if dropped else "")
@@ -779,7 +836,12 @@ def main(argv: list[str] | None = None) -> int:
         from tutormoments.client import get_client
 
         tutor_client = get_client(arm.model)
-        student_client = get_client(student.model) if args.turns > 1 else None
+        if not multi:
+            student_client = None
+        elif finetuned:
+            student_client = finetuned_student.FinetunedStudent(finetuned_settings)
+        else:
+            student_client = get_client(student.model)
 
         def work(
             moment,
@@ -799,7 +861,7 @@ def main(argv: list[str] | None = None) -> int:
                 student_prompts=student_prompts,
                 persona=(
                     traits.persona_for(personas, moment.moment_id)
-                    if multi and not consistent
+                    if multi and oracle
                     else None
                 ),
                 student_mode=args.student_prompt,
@@ -809,7 +871,7 @@ def main(argv: list[str] | None = None) -> int:
             )
             persona = (
                 traits.persona_provenance(personas[moment.moment_id])
-                if multi and not consistent
+                if multi and oracle
                 else None
             )
             state = (

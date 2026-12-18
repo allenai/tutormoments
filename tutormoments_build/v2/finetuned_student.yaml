@@ -1,0 +1,32 @@
+# The fine-tuned simulated student (`replays --student-prompt finetuned`).
+#
+# Qwen3-8B with a merged LoRA, trained to continue a plain transcript as the
+# student. Called as a raw completions request (not chat) on a Hugging Face
+# Inference Endpoint running vLLM. Decoding and the resample rules are the
+# model card's, exactly (tutormoments-sim/qwen3-8b-next-turn-v2, README.md and
+# student_sim.py at the revision below). Qwen3 thinking is off: the training
+# header carries an empty think block.
+model: tutormoments-sim/qwen3-8b-next-turn-v2
+revision: 77f03181e726afdc02ad68c25fbd7b653f6cc932
+# The endpoint's base URL (ending in /v1/) is read from this environment
+# variable, so it stays out of this public repo. Auth: your Hugging Face token
+# (`hf auth login` or HF_TOKEN).
+endpoint_env: FINETUNED_STUDENT_ENDPOINT
+# How the endpoint serves it (informational; recorded on every replay).
+serving: vllm/vllm-openai:v0.34.0, one nvidia-l4 (aws us-east-1), --max-model-len 16384
+prompt_version: "1"
+decoding:
+  temperature: 0.7
+  top_p: 0.9
+  # The model card's cap, kept to match training. The model doesn't think, and
+  # the blank-line stop ends a turn first.
+  max_tokens: 128
+  stop: ["\n\n"]
+  frequency_penalty: 0.5
+resample:
+  temperature: 1.0
+  tries: 3
+  # Rule (b) (same as the student's previous two turns) is on in simulations.
+  check_turns: true
+# The most recent transcript kept, in words (~8k tokens, the training length).
+max_words: 5000

@@ -74,6 +74,8 @@ tutormoments_build = [
     "prompts/v2/v2_scorer/*/*.md",
     "prompts/v2/tutor/*/*.md",
     "prompts/v2/student/*/*.md",
+    "prompts/v2/student_finetuned/*/*.md",
+    "v2/finetuned_student.yaml",
     "prompts/v2/*.md",
     "prompts/v2/classify_action/*.md",
     "prompts/v2/classify_action/*/*.md",

@@ -101,7 +101,8 @@ def test_the_version_sets_the_format(tutor, student, tutor2, student2):
 def test_v2_loads_the_chat_files(tutor2, student2):
     assert set(tutor2.texts) == {*RP.TUTOR_MODES, "session_start", "awaiting_reply"}
     assert set(student2.texts) == {
-        *RP.STUDENT_MODES,
+        "oracle",
+        "consistent",
         *RP.SITUATION_FILES,
         "empty_reference",
         "session_start",

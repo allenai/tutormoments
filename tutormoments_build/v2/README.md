@@ -76,6 +76,7 @@ python -m tutormoments_build.v2.traits
 - **The tutor sees** the whole transcript up to and including the cut row (no cut marker).
 - **The student also sees** the real post-cut turns through the moment's end, as a reference to imitate (the default `--student-prompt oracle`).
 - **Or, with `--student-prompt consistent`** (chat versions), the student sees no reference. It is told the teachers' student-state facets (`--student-state`, the same `{descriptions}` the over-scaffolding scorer gets) and a statement of the moment's situation type. Moments with no facets get only the situation statement. It is not given the student context below.
+- **Or, with `--student-prompt finetuned`**, the student is `tutormoments-sim/qwen3-8b-next-turn-v2`, a Qwen3-8B fine-tuned to continue a transcript as the student, served on a Hugging Face Inference Endpoint (vLLM). It gets the conversation as plain `Tutor:` / `Student:` / `Note:` turns (the most recent ~5,000 words) in one raw completions request, with no persona, reference, facets or context. Decoding and resample rules are the model card's (`finetuned_student.yaml`). Set `FINETUNED_STUDENT_ENDPOINT` to the endpoint's base URL (ending in `/v1/`); the Hugging Face token comes from `hf auth login` or `HF_TOKEN`.
 - **Both see the student context** (the tutor only, for the consistent student). Provider C: the session's year(s) and each learning objective with its slides' text underneath, in slide order (the `problem_text` of each of the session's `problems` in the release's `transcripts/tutoring_provider_c.jsonl`, `--slides`). Provider A: empty, since there's no such information.
 - **Prompts:** `tutormoments_build/prompts/v2/{tutor,student}/<version>/`. Tutor prompts: `plain`, `scaffolding_rigor`, `learnlm`.
 - **Format, set by the prompt version.** Version 1 is flat: one prompt with the transcript as `Turn N. ROLE:` lines. Version 2 and later are chat: the role prompt is the system prompt and the conversation is user/assistant turns, the student seeing the roles flipped. Screen rows are XML in `user` turns, or in the actor's own turn when the text names one. The tutor and student versions must have the same format. The scorer and taxonomy read the flat excerpt either way.
@@ -89,7 +90,7 @@ python -m tutormoments_build.v2.replays --tutor gemini-4-argon --turns 3 --tutor
 python -m tutormoments_build.v2.replays --tutor gemini-4-argon --print 02e8
 ```
 
-Output: `outputs/v2_replays/<tutor arm>/<tutor prompt>_v<n>/n<N>/student-<student model>_sp<n>.jsonl` (`…_consistent_sp<n>.jsonl` for the consistent student).
+Output: `outputs/v2_replays/<tutor arm>/<tutor prompt>_v<n>/n<N>/student-<student model>_sp<n>.jsonl` (`…_consistent_sp<n>.jsonl` for the consistent student; `student-qwen3-8b-next-turn-v2_finetuned_sp<n>.jsonl` for the finetuned one).
 
 #### 3. Classifying replays
 
