@@ -7,7 +7,7 @@ axis changes every agreement number the viewer reports.
 
 One deliberate divergence: over-scaffolding is read as the rater's declared call
 rather than as unjudged when they saw no scaffolding (see `coarse_axes`), which is
-what `v2/adjudicator_agreement.py` scores and so keeps the viewer's kappas and that
+what `v2/ground_truth/adjudicator_agreement.py` scores and so keeps the viewer's kappas and that
 script's answering the same question. It names over-scaffolding on more cards than the
 platform did, but no moment changes between agreement and disagreement over it: a
 split on over-scaffolding of the kind this newly catches is a split on
@@ -111,7 +111,7 @@ def coarse_axes(sar):
     the comparison, including the ones where the other called it over-scaffolding, which
     are real disagreements about the shipped label.
 
-    This is the reading `v2/adjudicator_agreement.py` scores
+    This is the reading `v2/ground_truth/adjudicator_agreement.py` scores
     (`over_scaffolding_declared`), so the two agree on the same moments.
     """
     if not sar:

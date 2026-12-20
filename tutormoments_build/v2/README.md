@@ -21,7 +21,7 @@ The splits are `dev` and `test`. `iteration` is retired: regenerate old excerpts
 Excerpts exist because they format what's shown to LMs (the tutor and action classifiers): the entire transcript up to the moment to the moment's end. Once created, these are saved in `data/excerpts/`. 
 
 ```
-python -m tutormoments_build.v2.excerpts
+python -m tutormoments_build.v2.common.excerpts
 ```
 
 ### Running and evaluating the scorer on human-human data
@@ -29,8 +29,8 @@ python -m tutormoments_build.v2.excerpts
 Example with one model: 
 
 ```
-python -m tutormoments_build.v2.classify_excerpts --model gemini-4-argon
-python -m tutormoments_build.v2.evaluate_scorer --model gemini-4-argon
+python -m tutormoments_build.v2.scorer.classify_excerpts --model gemini-4-argon
+python -m tutormoments_build.v2.scorer.evaluate_scorer --model gemini-4-argon
 ```
 
 Here, `evaluate_scorer` refers to evaluating the LM action classifier, not evaluating the LM tutor. 
@@ -50,9 +50,9 @@ Overall steps: replays → classification → taxonomy → scoring.
 `replay_pipeline` runs the whole loop in one command. It uses each script's defaults. To change a setting, instead run the steps one by one.
 
 ```
-python -m tutormoments_build.v2.replay_pipeline --tutor gpt-6-astra --tutor-prompt plain --turns 3 --dry-run
-python -m tutormoments_build.v2.replay_pipeline --tutor gpt-6-astra --tutor-prompt plain --turns 3
-python -m tutormoments_build.v2.replay_pipeline --tutor gemini-4-argon claude-sonnet-5-5 gpt-6-sol-none --tutor-prompt plain scaffolding_rigor --turns 3
+python -m tutormoments_build.v2.replays.replay_pipeline --tutor gpt-6-astra --tutor-prompt plain --turns 3 --dry-run
+python -m tutormoments_build.v2.replays.replay_pipeline --tutor gpt-6-astra --tutor-prompt plain --turns 3
+python -m tutormoments_build.v2.replays.replay_pipeline --tutor gemini-4-argon claude-sonnet-5-5 gpt-6-sol-none --tutor-prompt plain scaffolding_rigor --turns 3
 ```
 
 Rerunning picks up where it stopped. An interrupted batch is resubmitted from scratch. To resume it instead, run that step's script with its `--batch-id`.
@@ -64,9 +64,9 @@ Prints the scores. Add `--json FILE` to also write them as JSON.
 Generated once per moment from the pre-cut dialogue and frozen in `outputs/v2_replays/student_traits.jsonl`, beside the replays. Only needed when the student speaks (`--turns` above 1). Resumable. 
 
 ```
-python -m tutormoments_build.v2.traits --dry-run
-python -m tutormoments_build.v2.traits --sample 20
-python -m tutormoments_build.v2.traits
+python -m tutormoments_build.v2.replays.traits --dry-run
+python -m tutormoments_build.v2.replays.traits --sample 20
+python -m tutormoments_build.v2.replays.traits
 ```
 
 #### 2. Replays
@@ -83,11 +83,11 @@ python -m tutormoments_build.v2.traits
 - Resumable
 
 ```
-python -m tutormoments_build.v2.replays --tutor gemini-4-argon --dry-run
-python -m tutormoments_build.v2.replays --tutor gemini-4-argon --show-prompt 02e8
-python -m tutormoments_build.v2.replays --tutor gemini-4-argon --sample 5
-python -m tutormoments_build.v2.replays --tutor gemini-4-argon --turns 3 --tutor-prompt scaffolding_rigor
-python -m tutormoments_build.v2.replays --tutor gemini-4-argon --print 02e8
+python -m tutormoments_build.v2.replays.replays --tutor gemini-4-argon --dry-run
+python -m tutormoments_build.v2.replays.replays --tutor gemini-4-argon --show-prompt 02e8
+python -m tutormoments_build.v2.replays.replays --tutor gemini-4-argon --sample 5
+python -m tutormoments_build.v2.replays.replays --tutor gemini-4-argon --turns 3 --tutor-prompt scaffolding_rigor
+python -m tutormoments_build.v2.replays.replays --tutor gemini-4-argon --print 02e8
 ```
 
 Output: `outputs/v2_replays/<tutor arm>/<tutor prompt>_v<n>/n<N>/student-<student model>_sp<n>.jsonl` (`…_consistent_sp<n>.jsonl` for the consistent student; `student-qwen3-8b-next-turn-v2_finetuned_sp<n>.jsonl` for the finetuned one).
@@ -102,10 +102,10 @@ Two batches:
 2. `over-scaffolding` only where stage 1 *predicted* scaffolding. `{action}` comes from that prediction; `{is_appropriate_for}` and `{descriptions}` are from gold ground truth.
 
 ```
-python -m tutormoments_build.v2.classify_replays outputs/v2_replays/gemini-4-argon/plain_v1/n1/student-gemini-4-argon_sp1.jsonl --dry-run
-python -m tutormoments_build.v2.classify_replays <replays.jsonl>
-python -m tutormoments_build.v2.classify_replays <replays.jsonl> --context-turns full
-python -m tutormoments_build.v2.classify_replays <replays.jsonl> --model claude-opus-5-5
+python -m tutormoments_build.v2.replays.classify_replays outputs/v2_replays/gemini-4-argon/plain_v1/n1/student-gemini-4-argon_sp1.jsonl --dry-run
+python -m tutormoments_build.v2.replays.classify_replays <replays.jsonl>
+python -m tutormoments_build.v2.replays.classify_replays <replays.jsonl> --context-turns full
+python -m tutormoments_build.v2.replays.classify_replays <replays.jsonl> --model claude-opus-5-5
 ```
 
 Output, beside the replay file: `…_sp<n>__scorer-<scorer model>_v<prompt version>_ctx<width>.jsonl`. `--action-batch-id` / `--over-batch-id` resume interrupted batches.
@@ -115,8 +115,8 @@ Output, beside the replay file: `…_sp<n>__scorer-<scorer model>_v<prompt versi
 Labels each replay's post-cut tutor turns with fine-grained action types. The `{action}` slot in the prompt comes from the replay's *predicted* `action_direction`. Model: the `v2:` block (`claude-opus-5-5`), as in the human taxonomy round.
 
 ```
-python -m tutormoments_build.v2.taxonomy_replays <classification.jsonl> --dry-run
-python -m tutormoments_build.v2.taxonomy_replays <classification.jsonl>
+python -m tutormoments_build.v2.replays.taxonomy_replays <classification.jsonl> --dry-run
+python -m tutormoments_build.v2.replays.taxonomy_replays <classification.jsonl>
 ```
 
 Output, beside the classification file: `<classification stem>__taxonomy-<model>_v<prompt version>.jsonl`. `--batch-id` resumes an interrupted batch.
@@ -141,7 +141,7 @@ Other metrics:
 **Human reference:** `--human` (`classify_excerpts` output) and `--human-taxonomy` (`taxonomy.py` output) add the same metrics for the human tutors. Each takes one file per split.
 
 ```
-python -m tutormoments_build.v2.scoring <classification.jsonl> --taxonomy <taxonomy.jsonl> \
+python -m tutormoments_build.v2.replays.scoring <classification.jsonl> --taxonomy <taxonomy.jsonl> \
     --human outputs/v2_predictions/claude-opus-5-5/9/20/{dev,test}.jsonl \
     --human-taxonomy outputs/v2_taxonomy/claude-opus-5-5/2/20/{dev,test}.jsonl
 ```

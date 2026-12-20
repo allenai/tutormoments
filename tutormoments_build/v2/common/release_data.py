@@ -18,7 +18,7 @@ import json
 import logging
 import os
 
-logger = logging.getLogger("tutormoments_build.v2.release_data")
+logger = logging.getLogger("tutormoments_build.v2.common.release_data")
 
 POINTER_PATH = os.path.join(os.path.dirname(__file__), "release.json")
 LOCAL_ROOT = os.path.join("temp", "release")

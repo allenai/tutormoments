@@ -34,16 +34,16 @@ only replaced with ``--overwrite``. Only the ``dev`` split runs by default.
 
 Usage::
 
-    python -m tutormoments_build.v2.taxonomy --dry-run
-    python -m tutormoments_build.v2.taxonomy --print
-    python -m tutormoments_build.v2.taxonomy --print 02e89625
-    python -m tutormoments_build.v2.taxonomy --limit 20
-    python -m tutormoments_build.v2.taxonomy
-    python -m tutormoments_build.v2.taxonomy --splits test
-    python -m tutormoments_build.v2.taxonomy --model claude-opus-5
-    python -m tutormoments_build.v2.taxonomy --context-turns full
-    python -m tutormoments_build.v2.taxonomy --prompt-version 1
-    python -m tutormoments_build.v2.taxonomy --batch-id msgbatch_01ABC...
+    python -m tutormoments_build.v2.scorer.taxonomy --dry-run
+    python -m tutormoments_build.v2.scorer.taxonomy --print
+    python -m tutormoments_build.v2.scorer.taxonomy --print 02e89625
+    python -m tutormoments_build.v2.scorer.taxonomy --limit 20
+    python -m tutormoments_build.v2.scorer.taxonomy
+    python -m tutormoments_build.v2.scorer.taxonomy --splits test
+    python -m tutormoments_build.v2.scorer.taxonomy --model claude-opus-5
+    python -m tutormoments_build.v2.scorer.taxonomy --context-turns full
+    python -m tutormoments_build.v2.scorer.taxonomy --prompt-version 1
+    python -m tutormoments_build.v2.scorer.taxonomy --batch-id msgbatch_01ABC...
 """
 
 import argparse
@@ -58,8 +58,8 @@ from dataclasses import dataclass
 
 from tutormoments.logging_setup import logging_args_parent, setup_logging
 from tutormoments_build.resources import resource_text
-from tutormoments_build.v2 import jsonl_runs
-from tutormoments_build.v2.classify_excerpts import (
+from tutormoments_build.v2.common import jsonl_runs
+from tutormoments_build.v2.scorer.classify_excerpts import (
     DEFAULT_EXCERPT_DIR,
     DEFAULT_SPLITS,
     EXCERPT_WIDTH,
@@ -82,7 +82,7 @@ from tutormoments_build.v2.classify_excerpts import (
     write_split,
 )
 
-logger = logging.getLogger("tutormoments_build.v2.taxonomy")
+logger = logging.getLogger("tutormoments_build.v2.scorer.taxonomy")
 
 # Numbered version directories, each holding PROMPT_FILE. A bare run uses the
 # newest one present (latest_prompt_version).
@@ -535,7 +535,7 @@ def report(
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="python -m tutormoments_build.v2.taxonomy",
+        prog="python -m tutormoments_build.v2.scorer.taxonomy",
         description="Label fine-grained tutor actions after the cut in moment excerpts",
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
         parents=[logging_args_parent()],

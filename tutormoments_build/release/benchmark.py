@@ -1,6 +1,6 @@
 """Write ``benchmark/dev.jsonl`` and ``test.jsonl``: the gold labels for every moment.
 
-The labels come from ``tutormoments_build.v2.build_ground_truth``, run unchanged
+The labels come from ``tutormoments_build.v2.ground_truth.build_ground_truth``, run unchanged
 on the snapshot's annotation exports with ``splits.json``, and are written in
 their release shape (``release_record``). Nothing is copied from the working
 ground truth in the bucket. ``build_ground_truth.py`` itself is not changed for
@@ -24,7 +24,7 @@ from pathlib import Path
 
 from tutormoments_build.release.annotations import LABELS, PROVIDERS
 from tutormoments_build.release.build import BuildContext, Output
-from tutormoments_build.v2 import build_ground_truth as gt
+from tutormoments_build.v2.ground_truth import build_ground_truth as gt
 
 logger = logging.getLogger("tutormoments_build.release.benchmark")
 

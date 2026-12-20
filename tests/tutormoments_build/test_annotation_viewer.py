@@ -203,7 +203,7 @@ class TestCoarseAxes:
 
     def test_seeing_no_scaffolding_declares_no_over_scaffolding(self):
         # The amount question was never put to them, but the call their pass carries is
-        # still "not over-scaffolded" -- the reading v2/adjudicator_agreement.py scores.
+        # still "not over-scaffolded" -- the reading v2/ground_truth/adjudicator_agreement.py scores.
         axes = coarse_axes(
             judged(action=action(scaffolding_present=False, scaffolding_amount=None))
         )

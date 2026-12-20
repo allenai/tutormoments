@@ -61,12 +61,12 @@ out here too.
 
 Usage::
 
-    python -m tutormoments_build.v2.evaluate_taxonomy
-    python -m tutormoments_build.v2.evaluate_taxonomy --model claude-opus-5
-    python -m tutormoments_build.v2.evaluate_taxonomy --splits dev test
-    python -m tutormoments_build.v2.evaluate_taxonomy --json scores.json
-    python -m tutormoments_build.v2.evaluate_taxonomy --prompt-version 1
-    python -m tutormoments_build.v2.evaluate_taxonomy --short-turns 3
+    python -m tutormoments_build.v2.scorer.evaluate_taxonomy
+    python -m tutormoments_build.v2.scorer.evaluate_taxonomy --model claude-opus-5
+    python -m tutormoments_build.v2.scorer.evaluate_taxonomy --splits dev test
+    python -m tutormoments_build.v2.scorer.evaluate_taxonomy --json scores.json
+    python -m tutormoments_build.v2.scorer.evaluate_taxonomy --prompt-version 1
+    python -m tutormoments_build.v2.scorer.evaluate_taxonomy --short-turns 3
 
 Predictions are read from ``<pred-dir>/<model>/<prompt-version>/<width>/``, and
 each version directory is scored with that version's own label vocabulary. By
@@ -83,17 +83,20 @@ import sys
 from collections import Counter
 
 from tutormoments.logging_setup import logging_args_parent, setup_logging
-from tutormoments_build.v2 import excerpts, release_data
-from tutormoments_build.v2.build_ground_truth import adjudications, answered_payload
-from tutormoments_build.v2.classify_excerpts import DEFAULT_SPLITS
-from tutormoments_build.v2.evaluate_scorer import (
+from tutormoments_build.v2.common import excerpts, release_data
+from tutormoments_build.v2.ground_truth.build_ground_truth import (
+    adjudications,
+    answered_payload,
+)
+from tutormoments_build.v2.scorer.classify_excerpts import DEFAULT_SPLITS
+from tutormoments_build.v2.scorer.evaluate_scorer import (
     SHORT_POST_CUT_TURNS,
     find_prompt_versions,
     find_widths,
     read_ground_truth,
     short_records,
 )
-from tutormoments_build.v2.taxonomy import (
+from tutormoments_build.v2.scorer.taxonomy import (
     ACTION_WORDING,
     DEFAULT_OUT_DIR,
     PROMPT_ROOT,
@@ -101,7 +104,7 @@ from tutormoments_build.v2.taxonomy import (
     parse_categories,
 )
 
-logger = logging.getLogger("tutormoments_build.v2.evaluate_taxonomy")
+logger = logging.getLogger("tutormoments_build.v2.scorer.evaluate_taxonomy")
 
 DEFAULT_GROUND_TRUTH_DIR = excerpts.DEFAULT_GROUND_TRUTH_DIR
 # The release build's annotations, one file per provider.
@@ -282,7 +285,7 @@ def load_predictions(path: str) -> dict[str, dict]:
     """Return {moment_id: taxonomy.py record} from one predictions JSONL."""
     if not os.path.exists(path):
         raise FileNotFoundError(
-            f"no predictions at {path}; run `python -m tutormoments_build.v2.taxonomy`"
+            f"no predictions at {path}; run `python -m tutormoments_build.v2.scorer.taxonomy`"
         )
     out: dict[str, dict] = {}
     with open(path, encoding="utf-8") as fh:
@@ -755,7 +758,7 @@ def find_models(pred_dir: str, model: str | None) -> list[str]:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="python -m tutormoments_build.v2.evaluate_taxonomy",
+        prog="python -m tutormoments_build.v2.scorer.evaluate_taxonomy",
         description="Score taxonomy.py's action labels against the adjudicators, "
         "and the first pass against the second",
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
@@ -903,7 +906,7 @@ def main(argv: list[str] | None = None) -> int:
     if not refused and not any(r["kind"] == "model" for r in results):
         logger.error(
             "no prediction files found under %s; run "
-            "`python -m tutormoments_build.v2.taxonomy` first",
+            "`python -m tutormoments_build.v2.scorer.taxonomy` first",
             args.pred_dir,
         )
         return 1

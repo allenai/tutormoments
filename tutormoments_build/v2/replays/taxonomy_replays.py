@@ -15,10 +15,10 @@ nor push for rigor. Each case is written with its reason.
 
 Usage::
 
-    python -m tutormoments_build.v2.taxonomy_replays CLASSIFIED.jsonl --dry-run
-    python -m tutormoments_build.v2.taxonomy_replays CLASSIFIED.jsonl --print 02e89625
-    python -m tutormoments_build.v2.taxonomy_replays CLASSIFIED.jsonl --limit 20
-    python -m tutormoments_build.v2.taxonomy_replays CLASSIFIED.jsonl
+    python -m tutormoments_build.v2.replays.taxonomy_replays CLASSIFIED.jsonl --dry-run
+    python -m tutormoments_build.v2.replays.taxonomy_replays CLASSIFIED.jsonl --print 02e89625
+    python -m tutormoments_build.v2.replays.taxonomy_replays CLASSIFIED.jsonl --limit 20
+    python -m tutormoments_build.v2.replays.taxonomy_replays CLASSIFIED.jsonl
 """
 
 import argparse
@@ -27,10 +27,10 @@ import sys
 from collections import Counter
 
 from tutormoments.logging_setup import logging_args_parent, setup_logging
-from tutormoments_build.v2 import classify_excerpts as C
-from tutormoments_build.v2 import classify_replays as R
-from tutormoments_build.v2 import jsonl_runs
-from tutormoments_build.v2 import taxonomy as T
+from tutormoments_build.v2.common import jsonl_runs
+from tutormoments_build.v2.replays import classify_replays as R
+from tutormoments_build.v2.scorer import classify_excerpts as C
+from tutormoments_build.v2.scorer import taxonomy as T
 
 PREDICTED_NEITHER = "predicted_neither"
 ACTION_UNPARSEABLE = "action_direction unparseable"
@@ -242,7 +242,7 @@ def report(counts: Counter, records: list[dict] | None = None) -> str:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="python -m tutormoments_build.v2.taxonomy_replays",
+        prog="python -m tutormoments_build.v2.replays.taxonomy_replays",
         description="Label fine-grained tutor actions in classified replays",
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
         parents=[logging_args_parent()],

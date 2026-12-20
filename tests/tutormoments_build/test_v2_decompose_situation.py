@@ -4,8 +4,8 @@ import json
 
 import pytest
 
-from tutormoments_build.v2 import decompose_situation as D
-from tutormoments_build.v2.classify_excerpts import V2Spec
+from tutormoments_build.v2.ground_truth import decompose_situation as D
+from tutormoments_build.v2.scorer.classify_excerpts import V2Spec
 
 CFG = V2Spec(
     model="claude-opus-5",

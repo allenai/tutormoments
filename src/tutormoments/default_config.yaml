@@ -93,7 +93,7 @@ batch:    { timeout: 86400 }
 execution: { replay_concurrency: 4, max_student_concurrency: null }
 
 # v2 annotation-round classification (dev-only
-# `python -m tutormoments_build.v2.classify_excerpts`). Runs the
+# `python -m tutormoments_build.v2.scorer.classify_excerpts`). Runs the
 # tutormoments_build/prompts/v2/v2_scorer prompts over rendered human-human moment
 # excerpts. Pinned to opus-5-5 with adaptive thinking at high effort -- the
 # parameters every outputs/v2_predictions/claude-opus-5-5/ record was made at.
@@ -122,8 +122,8 @@ v2:
     # outputs/v2_predictions/claude-opus-5/ records were made at.
     claude-opus-5: { thinking: { type: adaptive }, effort: xhigh }
 
-# v2 replays (dev-only `python -m tutormoments_build.v2.replays` and
-# `...v2.traits` / `...v2.classify_replays`). The tutor is a `benchmark_models`
+# v2 replays (dev-only `python -m tutormoments_build.v2.replays.replays` and
+# `...v2.replays.traits` / `...v2.replays.classify_replays`). The tutor is a `benchmark_models`
 # arm at that arm's own parameters; these blocks are the other roles.
 #   student -- the simulated student. Argon has no thinking-off level; low is
 #              its lowest.

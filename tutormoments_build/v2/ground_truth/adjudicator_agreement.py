@@ -14,9 +14,9 @@ Reports four things:
 - How much the adjudicator changes the annotators' written explanations.
 
 Usage:
-    python -m tutormoments_build.v2.adjudicator_agreement
-    python -m tutormoments_build.v2.adjudicator_agreement --verbose
-    python -m tutormoments_build.v2.adjudicator_agreement --json-out agreement.json
+    python -m tutormoments_build.v2.ground_truth.adjudicator_agreement
+    python -m tutormoments_build.v2.ground_truth.adjudicator_agreement --verbose
+    python -m tutormoments_build.v2.ground_truth.adjudicator_agreement --json-out agreement.json
 
 Each annotation file (by default, providers C and A) is reported separately,
 never pooled. Without ``--verbose`` only the pooled-adjudicator kappa table is
@@ -32,7 +32,7 @@ import sys
 from collections import Counter, defaultdict
 
 from tutormoments.logging_setup import logging_args_parent, setup_logging
-from tutormoments_build.v2.build_ground_truth import (
+from tutormoments_build.v2.ground_truth.build_ground_truth import (
     DEFAULT_ANNOTATOR_LABELS,
     DEFAULT_EXCLUDED_ANNOTATORS,
     RETRACTED,
@@ -43,7 +43,7 @@ from tutormoments_build.v2.build_ground_truth import (
     redrew_cut_point,
 )
 
-logger = logging.getLogger("tutormoments_build.v2.adjudicator_agreement")
+logger = logging.getLogger("tutormoments_build.v2.ground_truth.adjudicator_agreement")
 
 DEFAULT_ANNOTATIONS = (
     "data/v2_annotations/source/tutoring_provider_c_annotations.jsonl",

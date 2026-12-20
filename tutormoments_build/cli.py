@@ -385,7 +385,7 @@ def _add_release_parser(subs, log_parent) -> None:
         "--build",
         dest="build_id",
         default=None,
-        help="Build to fetch (default: the one tutormoments_build/v2/release.json "
+        help="Build to fetch (default: the one tutormoments_build/v2/common/release.json "
         "pins; another build is fetched without a manifest hash to check)",
     )
     pull_p.add_argument(
@@ -442,7 +442,7 @@ def _cmd_release_pull(args, store) -> None:
     from pathlib import Path
 
     from tutormoments_build.release.pull import pull_build
-    from tutormoments_build.v2 import release_data
+    from tutormoments_build.v2.common import release_data
 
     pinned = release_data.pinned_build()
     build_id = args.build_id or pinned["build_id"]

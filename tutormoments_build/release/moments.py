@@ -27,7 +27,7 @@ import logging
 from tutormoments_build.release.annotations import PROVIDERS
 from tutormoments_build.release.benchmark import ANNOTATIONS_DIR, BENCHMARK_DIR
 from tutormoments_build.release.build import BuildContext, Output, packaged_schemas
-from tutormoments_build.v2 import build_ground_truth as gt
+from tutormoments_build.v2.ground_truth import build_ground_truth as gt
 
 logger = logging.getLogger("tutormoments_build.release.moments")
 

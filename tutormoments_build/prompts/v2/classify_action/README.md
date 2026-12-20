@@ -1,6 +1,6 @@
 # classify_action: prediction → gold mapping
 
-`tutormoments_build/v2/evaluate_taxonomy.py` scores this prompt's labels against
+`tutormoments_build/v2/scorer/evaluate_taxonomy.py` scores this prompt's labels against
 the adjudicators' strategy lists. The gold vocabulary and the prompt's vocabulary
 are not identical, so the evaluator maps one onto the other. This file records
 every change to that mapping and why, so a score can be read against the mapping

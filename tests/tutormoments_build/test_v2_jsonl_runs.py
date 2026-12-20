@@ -5,8 +5,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from tutormoments_build.v2 import jsonl_runs
-from tutormoments_build.v2.release_data import ReleaseDataError
+from tutormoments_build.v2.common import jsonl_runs
+from tutormoments_build.v2.common.release_data import ReleaseDataError
 
 
 def _moments(*ids):

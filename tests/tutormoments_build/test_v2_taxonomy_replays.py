@@ -2,9 +2,9 @@ import json
 
 import pytest
 
-from tutormoments_build.v2 import taxonomy as T
-from tutormoments_build.v2 import taxonomy_replays as TR
-from tutormoments_build.v2.classify_excerpts import V2Spec
+from tutormoments_build.v2.replays import taxonomy_replays as TR
+from tutormoments_build.v2.scorer import taxonomy as T
+from tutormoments_build.v2.scorer.classify_excerpts import V2Spec
 
 CFG = V2Spec(model="org/m", provider="anthropic", thinking={}, poll_interval=1)
 SETTINGS = {"tutor": {"arm": "x"}, "turns": 1}

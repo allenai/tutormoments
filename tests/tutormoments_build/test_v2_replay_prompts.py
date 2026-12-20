@@ -2,7 +2,7 @@
 
 import pytest
 
-from tutormoments_build.v2 import replay_prompts as RP
+from tutormoments_build.v2.replays import replay_prompts as RP
 
 CONTEXT = (
     "Year 4.\n\nLearning objective: Adding money.\n\nSession Content 1:\nslide text"

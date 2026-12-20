@@ -36,7 +36,7 @@ scorer:  { model: claude-opus-4-6, thinking: { type: adaptive } }
 ```
 
 The maintainer-only `v2:` block (the annotation-round classifier,
-`python -m tutormoments_build.v2.classify_excerpts`) is a role block with a
+`python -m tutormoments_build.v2.scorer.classify_excerpts`) is a role block with a
 comparison table hung off it. Its own model states the round's default
 condition; `v2.models` is a lookup table keyed by model id, consulted when
 `--model` names a scoring model that is not on the tutor roster:

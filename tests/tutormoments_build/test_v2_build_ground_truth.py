@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from tutormoments_build.v2 import build_ground_truth as G
+from tutormoments_build.v2.ground_truth import build_ground_truth as G
 
 
 def _payload(

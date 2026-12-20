@@ -13,9 +13,9 @@ from collections import Counter
 from dataclasses import dataclass
 
 from tutormoments_build.annotation_viewer.transcripts import TranscriptIndex
-from tutormoments_build.v2 import excerpts, release_data
+from tutormoments_build.v2.common import excerpts, release_data
 
-logger = logging.getLogger("tutormoments_build.v2.replay_data")
+logger = logging.getLogger("tutormoments_build.v2.replays.replay_data")
 
 # Provider C's release transcripts: each session's `problems` carry the slide text.
 DEFAULT_SLIDES = release_data.build_path("transcripts", "tutoring_provider_c.jsonl")

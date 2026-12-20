@@ -4,7 +4,7 @@ One row per moment, with every annotator's entry on it, or one per "no key momen
 record. Annotators become their release labels (a missing label fails the build);
 names, the tool's internal fields and retracted moments are dropped; where one
 annotator saved a role more than once, only the highest revision is kept, as
-``tutormoments_build.v2.build_ground_truth`` does. Answers ship as exported.
+``tutormoments_build.v2.ground_truth.build_ground_truth`` does. Answers ship as exported.
 
 Every field the export carries is listed below as kept or dropped. A field the
 export starts carrying fails the build until someone decides which it is, so

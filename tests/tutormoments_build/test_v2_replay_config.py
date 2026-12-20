@@ -3,7 +3,7 @@
 import pytest
 
 from tutormoments.models import ThinkingConfigError, resolve_thinking
-from tutormoments_build.v2 import replay_config as RC
+from tutormoments_build.v2.replays import replay_config as RC
 
 # The exact settings each role sends. Changing a row here changes how replays
 # are run or scored, so it should only happen on purpose.

@@ -14,7 +14,7 @@ import re
 from dataclasses import dataclass
 
 from tutormoments_build.resources import resource_text
-from tutormoments_build.v2.classify_excerpts import (
+from tutormoments_build.v2.scorer.classify_excerpts import (
     available_prompt_versions,
     latest_prompt_version,
 )

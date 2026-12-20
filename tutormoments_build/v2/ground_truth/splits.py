@@ -25,10 +25,10 @@ How a batch is assigned, per provider (deterministic given seed + manifest):
 
 Usage:
     # preview without touching the manifest
-    python -m tutormoments_build.v2.splits --dry-run
+    python -m tutormoments_build.v2.ground_truth.splits --dry-run
 
     # write/extend the manifest
-    python -m tutormoments_build.v2.splits
+    python -m tutormoments_build.v2.ground_truth.splits
 """
 
 import argparse
@@ -42,7 +42,7 @@ from datetime import datetime, timezone
 
 from tutormoments.logging_setup import logging_args_parent, setup_logging
 
-logger = logging.getLogger("tutormoments_build.v2.splits")
+logger = logging.getLogger("tutormoments_build.v2.ground_truth.splits")
 
 SCHEMA_VERSION = "1.0"
 SPLITS = ("iterate", "heldout")
@@ -379,7 +379,7 @@ def _report_table(title: str, assignments: dict[str, dict]) -> list[str]:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="python -m tutormoments_build.v2.splits",
+        prog="python -m tutormoments_build.v2.ground_truth.splits",
         description="Append-only iterate/heldout split assignment for v2 annotations",
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
         parents=[logging_args_parent()],

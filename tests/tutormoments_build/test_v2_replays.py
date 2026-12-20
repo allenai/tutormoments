@@ -7,11 +7,11 @@ from types import SimpleNamespace
 import pytest
 
 from tutormoments.conversation import _parse_tutor_tokens, _split_messages
-from tutormoments_build.v2 import classify_excerpts as C
-from tutormoments_build.v2 import excerpts
-from tutormoments_build.v2 import replay_data as RD
-from tutormoments_build.v2 import replay_prompts as RP
-from tutormoments_build.v2 import replays as R
+from tutormoments_build.v2.common import excerpts
+from tutormoments_build.v2.replays import replay_data as RD
+from tutormoments_build.v2.replays import replay_prompts as RP
+from tutormoments_build.v2.replays import replays as R
+from tutormoments_build.v2.scorer import classify_excerpts as C
 
 RELEASE = {"build_id": "b1", "pinned": True, "files": {"benchmark/dev.jsonl": "0" * 64}}
 
@@ -899,7 +899,7 @@ class FakeFinetuned:
         self.seen = []
 
     def next_turn(self, turns):
-        from tutormoments_build.v2.finetuned_student import Reply
+        from tutormoments_build.v2.replays.finetuned_student import Reply
 
         self.seen.append(list(turns))
         return Reply(
@@ -958,7 +958,7 @@ def test_a_finetuned_reply_is_one_turn_even_with_a_delimiter():
 
 
 def test_finetuned_settings_name_the_model_and_its_own_path():
-    from tutormoments_build.v2 import finetuned_student
+    from tutormoments_build.v2.replays import finetuned_student
 
     arm = SimpleNamespace(name="a", model="m", thinking={})
     student = SimpleNamespace(model="gemini-4-argon", thinking={})

@@ -39,8 +39,8 @@ usable votes.
 
 Usage::
 
-    python -m tutormoments_build.v2.build_ground_truth --dry-run
-    python -m tutormoments_build.v2.build_ground_truth
+    python -m tutormoments_build.v2.ground_truth.build_ground_truth --dry-run
+    python -m tutormoments_build.v2.ground_truth.build_ground_truth
 """
 
 import argparse
@@ -52,14 +52,14 @@ import sys
 from collections import Counter
 
 from tutormoments.logging_setup import logging_args_parent, setup_logging
-from tutormoments_build.v2.splits import (
+from tutormoments_build.v2.ground_truth.splits import (
     DEFAULT_ANNOTATIONS_FILES,
     DEFAULT_MANIFEST,
     load_manifest,
     source_of_file,
 )
 
-logger = logging.getLogger("tutormoments_build.v2.build_ground_truth")
+logger = logging.getLogger("tutormoments_build.v2.ground_truth.build_ground_truth")
 
 DEFAULT_OUT_DIR = "data/ground_truth"
 
@@ -502,7 +502,7 @@ def build(
     if not assignments:
         raise ValueError(
             f"{splits_path} has no split assignments; run "
-            "`python -m tutormoments_build.v2.splits` first"
+            "`python -m tutormoments_build.v2.ground_truth.splits` first"
         )
     labels_map = load_annotator_labels(labels_path)
     excluded = load_excluded_annotators(excluded_path)
@@ -667,7 +667,7 @@ def report(out: dict[str, list[dict]], dropped: Counter, dry_run: bool) -> str:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="python -m tutormoments_build.v2.build_ground_truth",
+        prog="python -m tutormoments_build.v2.ground_truth.build_ground_truth",
         description="Build iteration/test ground truth from multiply annotated v2 moments",
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
         parents=[logging_args_parent()],

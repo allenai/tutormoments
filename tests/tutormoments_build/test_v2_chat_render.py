@@ -2,8 +2,8 @@
 
 import pytest
 
-from tutormoments_build.v2 import chat_render as CR
-from tutormoments_build.v2 import excerpts
+from tutormoments_build.v2.common import chat_render as CR
+from tutormoments_build.v2.common import excerpts
 
 START = "[Session start]"
 AWAITING = "[The student has not replied yet.]"

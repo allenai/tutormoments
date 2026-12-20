@@ -6,7 +6,7 @@ import os
 
 import pytest
 
-from tutormoments_build.v2 import release_data as R
+from tutormoments_build.v2.common import release_data as R
 
 PINNED = "20261124T2322Z-081a944"
 

@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from tutormoments_build.v2 import (
+from tutormoments_build.v2.replays import (
     classify_replays,
     replay_pipeline,
     replays,

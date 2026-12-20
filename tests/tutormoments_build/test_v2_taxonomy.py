@@ -3,9 +3,9 @@
 import pytest
 
 from tutormoments_build.resources import resource_path
-from tutormoments_build.v2 import classify_excerpts as C
-from tutormoments_build.v2 import taxonomy as T
-from tutormoments_build.v2.classify_excerpts import V2Spec
+from tutormoments_build.v2.scorer import classify_excerpts as C
+from tutormoments_build.v2.scorer import taxonomy as T
+from tutormoments_build.v2.scorer.classify_excerpts import V2Spec
 
 CFG = V2Spec(model="m", provider="anthropic", thinking={}, poll_interval=1)
 

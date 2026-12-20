@@ -4,8 +4,8 @@ import json
 
 import pytest
 
-from tutormoments_build.v2 import evaluate_taxonomy as E
-from tutormoments_build.v2 import taxonomy as T
+from tutormoments_build.v2.scorer import evaluate_taxonomy as E
+from tutormoments_build.v2.scorer import taxonomy as T
 
 
 def _adjudicator(

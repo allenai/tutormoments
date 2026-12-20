@@ -4,8 +4,8 @@ import json
 
 import pytest
 
-from tutormoments_build.v2 import classify_excerpts as C
-from tutormoments_build.v2 import classify_replays as CR
+from tutormoments_build.v2.replays import classify_replays as CR
+from tutormoments_build.v2.scorer import classify_excerpts as C
 
 PROMPTS = C.load_prompt_set(C.latest_prompt_version())
 CFG = C.V2Spec("gemini-4-argon", "gemini", {"thinking_level": "high"}, 60)
@@ -327,7 +327,7 @@ def test_stage_two_failures_are_retried_too(monkeypatch):
 
 def test_a_record_stamps_its_own_time_apart_from_the_replays(batches, monkeypatch):
     """The replay and its classification are made at different times; both are kept."""
-    from tutormoments_build.v2 import jsonl_runs
+    from tutormoments_build.v2.common import jsonl_runs
 
     monkeypatch.setattr(jsonl_runs, "utc_now", lambda: "2026-02-02T00:00:00")
     replays = [{**r, "generated_at": "2026-01-01T00:00:00"} for r in REPLAYS]

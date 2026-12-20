@@ -26,20 +26,22 @@ from tutormoments.conversation import (
 )
 from tutormoments.logging_setup import logging_args_parent, setup_logging
 from tutormoments.usage import add_usage
-from tutormoments_build.v2 import (
+from tutormoments_build.v2.common import (
     chat_render,
-    classify_excerpts,
     excerpts,
-    finetuned_student,
     jsonl_runs,
     release_data,
+)
+from tutormoments_build.v2.replays import (
+    finetuned_student,
     replay_config,
     replay_data,
     replay_prompts,
     traits,
 )
+from tutormoments_build.v2.scorer import classify_excerpts
 
-logger = logging.getLogger("tutormoments_build.v2.replays")
+logger = logging.getLogger("tutormoments_build.v2.replays.replays")
 
 DEFAULT_OUT_DIR = "outputs/v2_replays"
 # Provider A has no session information, so its context is empty.
@@ -535,7 +537,7 @@ def replay_path(out_dir: str, settings: dict) -> str:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="python -m tutormoments_build.v2.replays",
+        prog="python -m tutormoments_build.v2.replays.replays",
         description="Replay v2 moments with an LM tutor and a simulated student",
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
         parents=[logging_args_parent()],
@@ -749,7 +751,7 @@ def main(argv: list[str] | None = None) -> int:
                 print(
                     f"{len(missing)} moment(s) have no student-state facets in "
                     f"{args.student_state} (e.g. {missing[0]}); run `python -m "
-                    "tutormoments_build.v2.decompose_situation`",
+                    "tutormoments_build.v2.ground_truth.decompose_situation`",
                     file=sys.stderr,
                 )
                 return 1
@@ -771,7 +773,7 @@ def main(argv: list[str] | None = None) -> int:
             if missing:
                 print(
                     f"{len(missing)} moment(s) have no persona in {args.traits} "
-                    f"(e.g. {missing[0]}); run `python -m tutormoments_build.v2.traits`",
+                    f"(e.g. {missing[0]}); run `python -m tutormoments_build.v2.replays.traits`",
                     file=sys.stderr,
                 )
                 return 1
@@ -783,7 +785,7 @@ def main(argv: list[str] | None = None) -> int:
                     f"{len(other)} persona(s) in {args.traits} were made from a "
                     f"release build other than {release['build_id']} (e.g. "
                     f"{other[0]}); regenerate them with `python -m "
-                    "tutormoments_build.v2.traits --overwrite`",
+                    "tutormoments_build.v2.replays.traits --overwrite`",
                     file=sys.stderr,
                 )
                 return 1

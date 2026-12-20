@@ -7,7 +7,7 @@ from collections import Counter
 import pytest
 
 from tutormoments.models import ThinkingConfigError
-from tutormoments_build.v2 import classify_excerpts as C
+from tutormoments_build.v2.scorer import classify_excerpts as C
 
 
 def _excerpt(
@@ -924,7 +924,7 @@ def test_load_excerpts_skips_a_missing_split(tmp_path):
 
 
 def test_load_excerpts_raises_when_nothing_is_there(tmp_path):
-    with pytest.raises(FileNotFoundError, match="v2.excerpts"):
+    with pytest.raises(FileNotFoundError, match="v2.common.excerpts"):
         C.load_excerpts(str(tmp_path))
 
 
@@ -1384,7 +1384,7 @@ def test_missing_field_warns_with_the_rebuild_command(caplog):
             PROMPTS,
         )
 
-    assert "v2.excerpts" in caplog.text
+    assert "v2.common.excerpts" in caplog.text
 
 
 # ===========================================================================
@@ -1414,7 +1414,7 @@ def test_a_missing_width_names_the_rebuild_command():
     """An excerpt file lacking the requested width must not silently fall back."""
     windowed_only = dict(SCAFFOLDED, excerpts={"5": {"excerpt": "x"}})
 
-    with pytest.raises(KeyError, match="v2.excerpts --context-turns 20"):
+    with pytest.raises(KeyError, match="v2.common.excerpts --context-turns 20"):
         C.excerpt_at(windowed_only)
 
 

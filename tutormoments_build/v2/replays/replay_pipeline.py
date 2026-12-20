@@ -22,9 +22,9 @@ other runs go on). A batch interrupted mid-run is resubmitted from scratch;
 to resume it instead, run that script with its `--batch-id`.
 
 Usage:
-    python -m tutormoments_build.v2.replay_pipeline --tutor gpt-6-astra --tutor-prompt plain --turns 3 --dry-run
-    python -m tutormoments_build.v2.replay_pipeline --tutor gpt-6-astra --tutor-prompt plain --turns 3
-    python -m tutormoments_build.v2.replay_pipeline \\
+    python -m tutormoments_build.v2.replays.replay_pipeline --tutor gpt-6-astra --tutor-prompt plain --turns 3 --dry-run
+    python -m tutormoments_build.v2.replays.replay_pipeline --tutor gpt-6-astra --tutor-prompt plain --turns 3
+    python -m tutormoments_build.v2.replays.replay_pipeline \\
         --tutor gemini-4-argon gpt-6-astra claude-sonnet-5-5 \\
         --tutor-prompt plain scaffolding_rigor --turns 3
 """
@@ -35,17 +35,17 @@ import sys
 from dataclasses import dataclass
 
 from tutormoments.logging_setup import logging_args_parent, setup_logging
-from tutormoments_build.v2 import classify_excerpts as C
-from tutormoments_build.v2 import (
+from tutormoments_build.v2.common import jsonl_runs
+from tutormoments_build.v2.replays import (
     classify_replays,
-    jsonl_runs,
     replay_config,
     replay_prompts,
     replays,
     scoring,
     taxonomy_replays,
 )
-from tutormoments_build.v2 import taxonomy as T
+from tutormoments_build.v2.scorer import classify_excerpts as C
+from tutormoments_build.v2.scorer import taxonomy as T
 
 SPLITS = C.SPLIT_STEMS
 
@@ -230,7 +230,7 @@ def score(done: list[Run], args) -> int:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="python -m tutormoments_build.v2.replay_pipeline",
+        prog="python -m tutormoments_build.v2.replays.replay_pipeline",
         description="Replays, classification, taxonomy and scoring in one command",
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
         parents=[logging_args_parent()],

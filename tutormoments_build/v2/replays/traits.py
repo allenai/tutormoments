@@ -23,15 +23,10 @@ from tutormoments_build.traits import (
     DEFAULT_TRAIT_MODE,
     TraitGenerator,
 )
-from tutormoments_build.v2 import (
-    excerpts,
-    jsonl_runs,
-    release_data,
-    replay_config,
-    replay_data,
-)
+from tutormoments_build.v2.common import excerpts, jsonl_runs, release_data
+from tutormoments_build.v2.replays import replay_config, replay_data
 
-logger = logging.getLogger("tutormoments_build.v2.traits")
+logger = logging.getLogger("tutormoments_build.v2.replays.traits")
 
 # Beside the replays that read them (replays.DEFAULT_OUT_DIR).
 DEFAULT_OUT = "outputs/v2_replays/student_traits.jsonl"
@@ -185,7 +180,7 @@ def persona_for(traits: dict[str, dict], moment_id: str) -> str:
     if not record or not record.get("persona"):
         raise KeyError(
             f"no frozen persona for moment {moment_id}; run "
-            "`python -m tutormoments_build.v2.traits` first"
+            "`python -m tutormoments_build.v2.replays.traits` first"
         )
     return record["persona"]
 
@@ -227,7 +222,7 @@ def generate(
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="python -m tutormoments_build.v2.traits",
+        prog="python -m tutormoments_build.v2.replays.traits",
         description="Generate frozen student personas for v2 replays",
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
         parents=[logging_args_parent()],

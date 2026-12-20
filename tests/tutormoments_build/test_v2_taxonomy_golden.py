@@ -17,9 +17,12 @@ import json
 import os
 from unittest import mock
 
-from tutormoments_build.v2 import jsonl_runs
-from tutormoments_build.v2 import taxonomy as T
-from tutormoments_build.v2.classify_excerpts import V2Spec, available_prompt_versions
+from tutormoments_build.v2.common import jsonl_runs
+from tutormoments_build.v2.scorer import taxonomy as T
+from tutormoments_build.v2.scorer.classify_excerpts import (
+    V2Spec,
+    available_prompt_versions,
+)
 
 GOLDEN = os.path.join(os.path.dirname(__file__), "fixtures", "v2_taxonomy_golden.json")
 

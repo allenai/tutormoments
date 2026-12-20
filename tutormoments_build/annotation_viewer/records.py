@@ -99,7 +99,7 @@ def _adjudicator_pair(grouped):
     put the same rater on the same side: kappa's chance-agreement term is computed from
     each side's marginals, and ordering by ruling time would mix the two raters together
     in them. Raw agreement is symmetric and does not care; kappa moves in the third
-    decimal. `v2/adjudicator_agreement.py` sorts by de-identified label for the same
+    decimal. `v2/ground_truth/adjudicator_agreement.py` sorts by de-identified label for the same
     reason, and the two orders agree on every pair of adjudicators in the export.
 
     Where an export carries more than two, the first two by id rule the comparison, the

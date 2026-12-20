@@ -3,10 +3,10 @@ import math
 
 import pytest
 
-from tutormoments_build.v2 import classify_replays as R
-from tutormoments_build.v2 import scoring
-from tutormoments_build.v2 import taxonomy as T
-from tutormoments_build.v2.taxonomy_replays import PREDICTED_NEITHER
+from tutormoments_build.v2.replays import classify_replays as R
+from tutormoments_build.v2.replays import scoring
+from tutormoments_build.v2.replays.taxonomy_replays import PREDICTED_NEITHER
+from tutormoments_build.v2.scorer import taxonomy as T
 
 
 def record(moment_id, scaffolding, rigor, over=None, *, situation=None, failed=False):

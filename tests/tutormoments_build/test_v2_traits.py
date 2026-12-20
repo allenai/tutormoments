@@ -7,9 +7,9 @@ from types import SimpleNamespace
 import pytest
 
 from tutormoments_build.traits import ALL_DIMENSIONS
-from tutormoments_build.v2 import replay_data as RD
-from tutormoments_build.v2 import traits as T
-from tutormoments_build.v2.replay_config import RoleSpec
+from tutormoments_build.v2.replays import replay_data as RD
+from tutormoments_build.v2.replays import traits as T
+from tutormoments_build.v2.replays.replay_config import RoleSpec
 
 SPEC = RoleSpec(
     role="traits",

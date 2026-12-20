@@ -25,7 +25,7 @@ Each excerpt is re-rendered from the transcripts with `excerpts.build_record`,
 after checking that the moment's original boundaries reproduce its stored
 excerpts exactly.
 
-    python -m tutormoments_build.v2.truncate_human_excerpts --max-tutor-turns 3
+    python -m tutormoments_build.v2.scorer.truncate_human_excerpts --max-tutor-turns 3
 
 Output: `data/excerpts_human_<N>turns/{dev,test}.jsonl`, and the same moments as
 one replay-format file, `outputs/v2_human_reference/human_<N>turns.jsonl`.
@@ -36,9 +36,9 @@ human tutor is scored by the same code, gates and prompt slots as a replay
 (`{action}` and the over-scaffolding gate from the scorer's own predictions,
 not gold). Its tutor is `human`; there is no simulated student.
 
-    python -m tutormoments_build.v2.classify_replays \
+    python -m tutormoments_build.v2.replays.classify_replays \
         outputs/v2_human_reference/human_3turns.jsonl --model claude-opus-5-5
-    python -m tutormoments_build.v2.taxonomy_replays \
+    python -m tutormoments_build.v2.replays.taxonomy_replays \
         outputs/v2_human_reference/human_3turns__scorer-claude-opus-5-5_v9_ctx20.jsonl
 """
 
@@ -49,7 +49,7 @@ import sys
 from collections import Counter
 
 from tutormoments_build.annotation_viewer.transcripts import TranscriptIndex
-from tutormoments_build.v2 import excerpts as X
+from tutormoments_build.v2.common import excerpts as X
 
 TUTOR = "TUTOR"
 DEFAULT_REPLAY_DIR = "outputs/v2_human_reference"
@@ -208,7 +208,7 @@ def truncate(
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="python -m tutormoments_build.v2.truncate_human_excerpts",
+        prog="python -m tutormoments_build.v2.scorer.truncate_human_excerpts",
         description="Cut human excerpts to at most N tutor turns after the cut",
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
     )

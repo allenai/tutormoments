@@ -46,18 +46,18 @@ student-state file and its sha256.
 
 Usage::
 
-    python -m tutormoments_build.v2.classify_excerpts --dry-run
-    python -m tutormoments_build.v2.classify_excerpts --limit 20
-    python -m tutormoments_build.v2.classify_excerpts
-    python -m tutormoments_build.v2.classify_excerpts --splits test
-    python -m tutormoments_build.v2.classify_excerpts --model claude-opus-5
-    python -m tutormoments_build.v2.classify_excerpts --prompt-version 2
-    python -m tutormoments_build.v2.classify_excerpts --context-turns full
-    python -m tutormoments_build.v2.classify_excerpts --passes over_scaffolding
-    python -m tutormoments_build.v2.classify_excerpts --overwrite
-    python -m tutormoments_build.v2.classify_excerpts --print
-    python -m tutormoments_build.v2.classify_excerpts --print 02e89625
-    python -m tutormoments_build.v2.classify_excerpts --batch-id msgbatch_01ABC...
+    python -m tutormoments_build.v2.scorer.classify_excerpts --dry-run
+    python -m tutormoments_build.v2.scorer.classify_excerpts --limit 20
+    python -m tutormoments_build.v2.scorer.classify_excerpts
+    python -m tutormoments_build.v2.scorer.classify_excerpts --splits test
+    python -m tutormoments_build.v2.scorer.classify_excerpts --model claude-opus-5
+    python -m tutormoments_build.v2.scorer.classify_excerpts --prompt-version 2
+    python -m tutormoments_build.v2.scorer.classify_excerpts --context-turns full
+    python -m tutormoments_build.v2.scorer.classify_excerpts --passes over_scaffolding
+    python -m tutormoments_build.v2.scorer.classify_excerpts --overwrite
+    python -m tutormoments_build.v2.scorer.classify_excerpts --print
+    python -m tutormoments_build.v2.scorer.classify_excerpts --print 02e89625
+    python -m tutormoments_build.v2.scorer.classify_excerpts --batch-id msgbatch_01ABC...
 """
 
 import argparse
@@ -80,9 +80,9 @@ from tutormoments.models import (
 )
 from tutormoments.usage import add_usage
 from tutormoments_build.resources import resource_path, resource_text
-from tutormoments_build.v2 import excerpts, jsonl_runs, release_data
+from tutormoments_build.v2.common import excerpts, jsonl_runs, release_data
 
-logger = logging.getLogger("tutormoments_build.v2.classify_excerpts")
+logger = logging.getLogger("tutormoments_build.v2.scorer.classify_excerpts")
 
 DEFAULT_EXCERPT_DIR = "data/excerpts"
 DEFAULT_OUT_DIR = "outputs/v2_predictions"
@@ -449,7 +449,7 @@ def load_excerpts(excerpt_dir: str, stems=DEFAULT_SPLITS) -> dict[str, list[dict
     if not out:
         raise FileNotFoundError(
             f"no excerpt splits found in {excerpt_dir}; run "
-            "`python -m tutormoments_build.v2.excerpts` first"
+            "`python -m tutormoments_build.v2.common.excerpts` first"
         )
     return out
 
@@ -464,7 +464,7 @@ def load_student_state(path: str = DEFAULT_STUDENT_STATE) -> dict[str, dict]:
     if not os.path.exists(path):
         raise FileNotFoundError(
             f"no student-state file at {path}; run "
-            "`python -m tutormoments_build.v2.decompose_situation` first"
+            "`python -m tutormoments_build.v2.ground_truth.decompose_situation` first"
         )
     source = release_data.provenance([path])["files"]
     out: dict[str, dict] = {}
@@ -545,7 +545,7 @@ def gold_slots(record: dict, presence=gold_presence) -> dict[str, str]:
     if situation is None:
         raise KeyError(
             f"moment {record.get('moment_id')} has no situation_type; rebuild "
-            "the excerpts with `python -m tutormoments_build.v2.excerpts`"
+            "the excerpts with `python -m tutormoments_build.v2.common.excerpts`"
         )
     key = presence(record)
     if key not in ACTION_WORDING:
@@ -616,7 +616,7 @@ def excerpt_at(record: dict, width: str = EXCERPT_WIDTH) -> str:
         raise KeyError(
             f"moment {record.get('moment_id')} has no {width!r} excerpt "
             f"(built: {', '.join(sorted(available)) or 'none'}); rebuild with "
-            f"`python -m tutormoments_build.v2.excerpts --context-turns {width}`"
+            f"`python -m tutormoments_build.v2.common.excerpts --context-turns {width}`"
         )
     return rendered["excerpt"]
 
@@ -719,7 +719,7 @@ def build_entries(
         logger.warning(
             "%d excerpt record(s) predate the post_cut_rows field and were not "
             "checked for post-cut content; rebuild with "
-            "`python -m tutormoments_build.v2.excerpts` to apply that check",
+            "`python -m tutormoments_build.v2.common.excerpts` to apply that check",
             counts["post_cut_field_missing"],
         )
 
@@ -1383,7 +1383,7 @@ def context_width(value: str) -> str:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="python -m tutormoments_build.v2.classify_excerpts",
+        prog="python -m tutormoments_build.v2.scorer.classify_excerpts",
         description="Run the v2 classification prompts over rendered moment excerpts",
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
         parents=[logging_args_parent()],

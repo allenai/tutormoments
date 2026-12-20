@@ -26,10 +26,10 @@ Each moment is rendered at every width in ``--context-turns``.
 The excerpt stops at the moment's last row.
 
 Usage:
-    python -m tutormoments_build.v2.excerpts --dry-run
-    python -m tutormoments_build.v2.excerpts --context-turns 8
-    python -m tutormoments_build.v2.excerpts --context-turns full 20
-    python -m tutormoments_build.v2.excerpts --print 02e89625-9d6b-5e00-b40d-5d38a6adb2b3
+    python -m tutormoments_build.v2.common.excerpts --dry-run
+    python -m tutormoments_build.v2.common.excerpts --context-turns 8
+    python -m tutormoments_build.v2.common.excerpts --context-turns full 20
+    python -m tutormoments_build.v2.common.excerpts --print 02e89625-9d6b-5e00-b40d-5d38a6adb2b3
 """
 
 import argparse
@@ -44,9 +44,9 @@ from tutormoments_build.annotation_viewer.transcripts import (
     TranscriptIndex,
     locate_span,
 )
-from tutormoments_build.v2 import release_data
+from tutormoments_build.v2.common import release_data
 
-logger = logging.getLogger("tutormoments_build.v2.excerpts")
+logger = logging.getLogger("tutormoments_build.v2.common.excerpts")
 
 # Inside the pinned release build (or $TUTORMOMENTS_V2_RELEASE), resolved at
 # import. Other v2 modules take their defaults from these names.
@@ -568,7 +568,7 @@ def context_width(value: str) -> int | None:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="python -m tutormoments_build.v2.excerpts",
+        prog="python -m tutormoments_build.v2.common.excerpts",
         description="Render transcript excerpts for the v2 ground-truth moments",
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
         parents=[logging_args_parent()],

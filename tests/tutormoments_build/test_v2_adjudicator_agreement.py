@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from tutormoments_build.v2 import adjudicator_agreement as A
+from tutormoments_build.v2.ground_truth import adjudicator_agreement as A
 
 NO_STAFF = frozenset()
 

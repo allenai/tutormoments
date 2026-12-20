@@ -8,7 +8,7 @@ config is read. A bad setting fails before any API call. See README.md,
 from dataclasses import dataclass
 
 from tutormoments.models import infer_provider
-from tutormoments_build.v2.classify_excerpts import _native_thinking
+from tutormoments_build.v2.scorer.classify_excerpts import _native_thinking
 
 BLOCK = "v2_replay"
 ROLES = ("student", "scorer", "traits")

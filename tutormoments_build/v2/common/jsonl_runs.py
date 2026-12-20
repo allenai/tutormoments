@@ -20,9 +20,9 @@ import os
 import threading
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
-from tutormoments_build.v2 import release_data
+from tutormoments_build.v2.common import release_data
 
-logger = logging.getLogger("tutormoments_build.v2.jsonl_runs")
+logger = logging.getLogger("tutormoments_build.v2.common.jsonl_runs")
 
 
 def utc_now() -> str:

@@ -1,6 +1,6 @@
 """Tests for cutting human excerpts to at most N tutor turns after the cut."""
 
-from tutormoments_build.v2 import truncate_human_excerpts as H
+from tutormoments_build.v2.scorer import truncate_human_excerpts as H
 
 
 def _rows(spec):

@@ -1,10 +1,10 @@
-"""Tests for tutormoments_build.v2.evaluate_scorer."""
+"""Tests for tutormoments_build.v2.scorer.evaluate_scorer."""
 
 import json
 
 import pytest
 
-E = pytest.importorskip("tutormoments_build.v2.evaluate_scorer")
+E = pytest.importorskip("tutormoments_build.v2.scorer.evaluate_scorer")
 
 
 @pytest.fixture(autouse=True)
@@ -661,7 +661,7 @@ def test_cli_scores_mismatched_builds_when_told_to(tmp_path):
 
 
 def test_ground_truth_defaults_to_the_release_build(monkeypatch):
-    from tutormoments_build.v2 import excerpts
+    from tutormoments_build.v2.common import excerpts
 
     monkeypatch.undo()  # drop the autouse redirect
     assert E.DEFAULT_GROUND_TRUTH_DIR == excerpts.DEFAULT_GROUND_TRUTH_DIR

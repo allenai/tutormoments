@@ -2,7 +2,7 @@
 
 from types import SimpleNamespace
 
-from tutormoments_build.v2 import finetuned_student as F
+from tutormoments_build.v2.replays import finetuned_student as F
 
 SETTINGS = F.load_settings()
 

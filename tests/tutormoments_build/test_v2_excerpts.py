@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from tutormoments_build.v2 import excerpts as E
+from tutormoments_build.v2.common import excerpts as E
 
 
 def _dialogue(index, turn_number, role, text):
@@ -625,7 +625,7 @@ class TestBuildFromARelease:
 
 class TestDefaults:
     def test_read_the_pinned_release_build(self):
-        from tutormoments_build.v2 import release_data
+        from tutormoments_build.v2.common import release_data
 
         assert E.DEFAULT_GROUND_TRUTH_DIR == release_data.build_path("benchmark")
         assert E.DEFAULT_TRANSCRIPTS == (

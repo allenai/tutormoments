@@ -56,13 +56,13 @@ one.
 
 Usage::
 
-    python -m tutormoments_build.v2.evaluate_scorer
-    python -m tutormoments_build.v2.evaluate_scorer --model claude-opus-5
-    python -m tutormoments_build.v2.evaluate_scorer --prompt-version 1
-    python -m tutormoments_build.v2.evaluate_scorer --context-turns 20
-    python -m tutormoments_build.v2.evaluate_scorer --splits dev test
-    python -m tutormoments_build.v2.evaluate_scorer --short-turns 3
-    python -m tutormoments_build.v2.evaluate_scorer --ground-truth-dir temp/release/builds/<build_id>/benchmark
+    python -m tutormoments_build.v2.scorer.evaluate_scorer
+    python -m tutormoments_build.v2.scorer.evaluate_scorer --model claude-opus-5
+    python -m tutormoments_build.v2.scorer.evaluate_scorer --prompt-version 1
+    python -m tutormoments_build.v2.scorer.evaluate_scorer --context-turns 20
+    python -m tutormoments_build.v2.scorer.evaluate_scorer --splits dev test
+    python -m tutormoments_build.v2.scorer.evaluate_scorer --short-turns 3
+    python -m tutormoments_build.v2.scorer.evaluate_scorer --ground-truth-dir temp/release/builds/<build_id>/benchmark
 
 Without ``--prompt-version`` or ``--context-turns``, every prompt version and
 excerpt width found is scored, so a bare run compares them all against the same
@@ -77,14 +77,14 @@ import sys
 from collections import Counter
 
 from tutormoments.logging_setup import logging_args_parent, setup_logging
-from tutormoments_build.v2 import excerpts, release_data
-from tutormoments_build.v2.classify_excerpts import (
+from tutormoments_build.v2.common import excerpts, release_data
+from tutormoments_build.v2.scorer.classify_excerpts import (
     DEFAULT_OUT_DIR,
     DEFAULT_SPLITS,
     PASSES,
 )
 
-logger = logging.getLogger("tutormoments_build.v2.evaluate_scorer")
+logger = logging.getLogger("tutormoments_build.v2.scorer.evaluate_scorer")
 
 DEFAULT_GROUND_TRUTH_DIR = excerpts.DEFAULT_GROUND_TRUTH_DIR
 
@@ -317,7 +317,7 @@ def find_models(pred_dir: str, model: str | None) -> list[str]:
     if not os.path.isdir(pred_dir):
         raise FileNotFoundError(
             f"no predictions at {pred_dir}; run "
-            "`python -m tutormoments_build.v2.classify_excerpts` first"
+            "`python -m tutormoments_build.v2.scorer.classify_excerpts` first"
         )
     return _subdirectories(pred_dir)
 
@@ -506,7 +506,7 @@ def report(
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="python -m tutormoments_build.v2.evaluate_scorer",
+        prog="python -m tutormoments_build.v2.scorer.evaluate_scorer",
         description="Score v2 predictions against the gold labels",
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
         parents=[logging_args_parent()],

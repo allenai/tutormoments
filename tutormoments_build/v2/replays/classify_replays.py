@@ -14,10 +14,11 @@ from collections import Counter
 
 from tutormoments.logging_setup import logging_args_parent, setup_logging
 from tutormoments.models import infer_provider
-from tutormoments_build.v2 import classify_excerpts as C
-from tutormoments_build.v2 import jsonl_runs, replay_config
+from tutormoments_build.v2.common import jsonl_runs
+from tutormoments_build.v2.replays import replay_config
+from tutormoments_build.v2.scorer import classify_excerpts as C
 
-logger = logging.getLogger("tutormoments_build.v2.classify_replays")
+logger = logging.getLogger("tutormoments_build.v2.replays.classify_replays")
 
 # Score on the same excerpt width as the human round by default.
 WIDTH = C.EXCERPT_WIDTH
@@ -330,7 +331,7 @@ def report(records: list[dict], counts: Counter) -> str:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="python -m tutormoments_build.v2.classify_replays",
+        prog="python -m tutormoments_build.v2.replays.classify_replays",
         description="Classify v2 replays with the v2 scorer prompts",
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
         parents=[logging_args_parent()],

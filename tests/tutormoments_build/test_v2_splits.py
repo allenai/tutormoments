@@ -5,7 +5,7 @@ import os
 
 import pytest
 
-from tutormoments_build.v2 import splits as S
+from tutormoments_build.v2.ground_truth import splits as S
 
 
 def _annotations_file(tmp_path, rows, name="annotations.jsonl"):

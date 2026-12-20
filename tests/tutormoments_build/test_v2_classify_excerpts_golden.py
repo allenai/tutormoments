@@ -16,8 +16,8 @@ import json
 import os
 from unittest import mock
 
-from tutormoments_build.v2 import classify_excerpts as C
-from tutormoments_build.v2 import jsonl_runs
+from tutormoments_build.v2.common import jsonl_runs
+from tutormoments_build.v2.scorer import classify_excerpts as C
 
 GOLDEN = os.path.join(
     os.path.dirname(__file__), "fixtures", "v2_classify_excerpts_golden.json"

@@ -32,7 +32,7 @@ line) gets its `awaiting_reply` message last, so the model always answers a
 import re
 
 from tutormoments.conversation import NEW_MESSAGE_DELIMITER
-from tutormoments_build.v2 import excerpts
+from tutormoments_build.v2.common import excerpts
 
 VIEWS = ("tutor", "student")
 MESSAGE_JOINER = f"\n{NEW_MESSAGE_DELIMITER}\n"

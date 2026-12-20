@@ -28,11 +28,11 @@ arm); its provider-native reasoning parameters come from that entry.
 
 Usage::
 
-    python -m tutormoments_build.v2.decompose_situation --dry-run
-    python -m tutormoments_build.v2.decompose_situation --print
-    python -m tutormoments_build.v2.decompose_situation --limit 20
-    python -m tutormoments_build.v2.decompose_situation
-    python -m tutormoments_build.v2.decompose_situation --batch-id msgbatch_01ABC...
+    python -m tutormoments_build.v2.ground_truth.decompose_situation --dry-run
+    python -m tutormoments_build.v2.ground_truth.decompose_situation --print
+    python -m tutormoments_build.v2.ground_truth.decompose_situation --limit 20
+    python -m tutormoments_build.v2.ground_truth.decompose_situation
+    python -m tutormoments_build.v2.ground_truth.decompose_situation --batch-id msgbatch_01ABC...
 """
 
 import argparse
@@ -47,8 +47,11 @@ from collections import Counter
 
 from tutormoments.logging_setup import logging_args_parent, setup_logging
 from tutormoments_build.resources import resource_text
-from tutormoments_build.v2 import jsonl_runs
-from tutormoments_build.v2.build_ground_truth import (
+from tutormoments_build.v2.common import jsonl_runs
+from tutormoments_build.v2.common.excerpts import (
+    DEFAULT_GROUND_TRUTH_DIR as DEFAULT_GT_DIR,
+)
+from tutormoments_build.v2.ground_truth.build_ground_truth import (
     DEFAULT_ANNOTATOR_LABELS,
     DEFAULT_EXCLUDED_ANNOTATORS,
     adjudications,
@@ -59,7 +62,8 @@ from tutormoments_build.v2.build_ground_truth import (
     load_excluded_annotators,
     read_rows,
 )
-from tutormoments_build.v2.classify_excerpts import (
+from tutormoments_build.v2.ground_truth.splits import DEFAULT_ANNOTATIONS_FILES
+from tutormoments_build.v2.scorer.classify_excerpts import (
     DEFAULT_STUDENT_STATE,
     PLACEHOLDER,
     RANDOM,
@@ -70,10 +74,8 @@ from tutormoments_build.v2.classify_excerpts import (
     phase_config,
     run_entries,
 )
-from tutormoments_build.v2.excerpts import DEFAULT_GROUND_TRUTH_DIR as DEFAULT_GT_DIR
-from tutormoments_build.v2.splits import DEFAULT_ANNOTATIONS_FILES
 
-logger = logging.getLogger("tutormoments_build.v2.decompose_situation")
+logger = logging.getLogger("tutormoments_build.v2.ground_truth.decompose_situation")
 
 
 # Resolved through its `benchmark_models` arm, so it runs with the same
@@ -155,7 +157,7 @@ def load_ground_truth(gt_dir: str, stems=SPLIT_STEMS) -> list[dict]:
     if not out:
         raise FileNotFoundError(
             f"no ground-truth splits found in {gt_dir}; run "
-            "`python -m tutormoments_build.v2.build_ground_truth` first"
+            "`python -m tutormoments_build.v2.ground_truth.build_ground_truth` first"
         )
     return out
 
@@ -398,7 +400,7 @@ def report(
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="python -m tutormoments_build.v2.decompose_situation",
+        prog="python -m tutormoments_build.v2.ground_truth.decompose_situation",
         description="Decompose adjudicators' situation descriptions into "
         "facets about the student",
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,

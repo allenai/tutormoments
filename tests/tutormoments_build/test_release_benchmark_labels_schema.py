@@ -138,8 +138,8 @@ def test_rejects(validator, change):
 def test_files_the_description_names_exist(schema):
     """The description tells researchers how to reproduce the files; keep it true."""
     for path in (
-        "tutormoments_build/v2/build_ground_truth.py",
-        "tutormoments_build/v2/splits.json",
+        "tutormoments_build/v2/ground_truth/build_ground_truth.py",
+        "tutormoments_build/v2/ground_truth/splits.json",
     ):
         assert f"`{path}`" in schema["description"]
         assert (REPO / path).is_file()

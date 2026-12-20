@@ -25,7 +25,7 @@ from tutormoments_build.release import benchmark
 from tutormoments_build.release import build as rb
 from tutormoments_build.release.annotations import write_annotations
 from tutormoments_build.release.snapshot import create_snapshot
-from tutormoments_build.v2 import build_ground_truth as gt
+from tutormoments_build.v2.ground_truth import build_ground_truth as gt
 
 # raw_a's transcript is U(1); raw_c's is U(3); no_key_a's is U(5).
 ASSIGNMENTS = {

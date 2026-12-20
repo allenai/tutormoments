@@ -81,9 +81,10 @@ import sys
 from dataclasses import dataclass
 
 from tutormoments.taxonomy import js_divergence
-from tutormoments_build.v2 import classify_replays, excerpts, jsonl_runs, release_data
-from tutormoments_build.v2 import taxonomy as T
-from tutormoments_build.v2.taxonomy_replays import PREDICTED_NEITHER
+from tutormoments_build.v2.common import excerpts, jsonl_runs, release_data
+from tutormoments_build.v2.replays import classify_replays
+from tutormoments_build.v2.replays.taxonomy_replays import PREDICTED_NEITHER
+from tutormoments_build.v2.scorer import taxonomy as T
 
 
 @dataclass(frozen=True)
@@ -746,7 +747,7 @@ def refused_builds(files: dict[str, list[dict]], build_id, allow: bool) -> bool:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="python -m tutormoments_build.v2.scoring",
+        prog="python -m tutormoments_build.v2.replays.scoring",
         description="Score classified replays against the gold situation labels",
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
     )

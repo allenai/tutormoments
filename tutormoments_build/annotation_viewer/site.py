@@ -22,7 +22,7 @@ from tutormoments_build.annotation_viewer.transcripts import (
     TranscriptIndex,
     locate_span,
 )
-from tutormoments_build.v2.splits import source_of_file
+from tutormoments_build.v2.ground_truth.splits import source_of_file
 
 TEMPLATE = Path(__file__).with_name("template.html")
 PLACEHOLDER = "__VIEWER_DATA__"
