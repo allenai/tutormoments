@@ -1,5 +1,6 @@
 """Tests for cutting human excerpts to at most N tutor turns after the cut."""
 
+from tutormoments_build.v2.common import excerpts as X
 from tutormoments_build.v2.scorer import truncate_human_excerpts as H
 
 
@@ -54,10 +55,13 @@ def test_leading_student_rows_after_the_cut_are_kept():
 
 
 def test_count_tutor_turns_matches_the_cut_rule():
+    """The shared counter agrees with where the cut lands."""
     roles = ["STUDENT", "TUTOR", "ENR", "TUTOR", "STUDENT", "STUDENT", "TUTOR"]
     rows = _rows(roles)
-    assert H.count_tutor_turns(rows, 0, len(rows) - 1) == 2
-    assert H.count_tutor_turns(rows, 0, 0) == 0
+    assert X.count_tutor_turns(rows, 0, len(rows) - 1) == 2
+    assert X.count_tutor_turns(rows, 0, 0) == 0
+    end = H.tutor_turn_end(rows, 0, len(rows) - 1, 1)
+    assert X.count_tutor_turns(rows, 0, end) == 1
 
 
 def test_as_replay_is_what_the_replay_scripts_read():

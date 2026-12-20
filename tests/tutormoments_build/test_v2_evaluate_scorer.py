@@ -12,6 +12,9 @@ def _no_local_release(tmp_path, monkeypatch):
     """The default ground truth is the pinned release build, which may or may
     not be pulled on the machine running the tests; point it nowhere instead."""
     monkeypatch.setattr(E, "DEFAULT_GROUND_TRUTH_DIR", str(tmp_path / "no-release"))
+    monkeypatch.setattr(
+        E, "DEFAULT_TRANSCRIPTS", (str(tmp_path / "no-release" / "t.jsonl"),)
+    )
 
 
 def record(
@@ -22,13 +25,11 @@ def record(
     rigor=None,
     over=None,
     asked=False,
-    turns=None,
 ):
     """One prediction record, trimmed to the fields the scorer reads."""
     return {
         "moment_id": moment_id,
         "labels": gold,
-        "post_cut_dialogue_rows": turns,
         "action_direction": (
             None
             if scaffolding is None and rigor is None
@@ -266,23 +267,20 @@ def test_stale_predictions_are_detected():
 
 
 def test_short_records_keeps_the_moments_at_or_below_the_threshold():
-    records = [
-        record("short", gold=GOLD_YES, turns=4),
-        record("boundary", gold=GOLD_YES, turns=5),
-        record("long", gold=GOLD_YES, turns=6),
-    ]
+    records = [record(m, gold=GOLD_YES) for m in ("short", "boundary", "long")]
+    tutor_turns = {"short": 2, "boundary": 3, "long": 4}
 
-    kept, unknown = E.short_records(records, 5)
+    kept, unknown = E.short_records(records, tutor_turns, 3)
 
     assert [r["moment_id"] for r in kept] == ["short", "boundary"]
     assert unknown == 0
 
 
-def test_records_without_a_turn_count_are_left_out_of_the_short_subset():
-    """A record predating post_cut_dialogue_rows cannot be placed either side."""
-    records = [record("a", gold=GOLD_YES, turns=1), record("old", gold=GOLD_YES)]
+def test_moments_without_a_tutor_turn_count_are_left_out_of_the_short_subset():
+    """A moment the counts do not cover cannot be placed either side."""
+    records = [record("a", gold=GOLD_YES), record("missing", gold=GOLD_YES)]
 
-    kept, unknown = E.short_records(records, 10)
+    kept, unknown = E.short_records(records, {"a": 1}, 3)
 
     assert [r["moment_id"] for r in kept] == ["a"]
     assert unknown == 1
@@ -290,37 +288,45 @@ def test_records_without_a_turn_count_are_left_out_of_the_short_subset():
 
 def test_evaluate_scores_the_short_subset_separately():
     records = [
-        record("short", gold=GOLD_YES, scaffolding=True, rigor=True, turns=3),
-        record("long", gold=GOLD_YES, scaffolding=True, rigor=True, turns=30),
+        record("short", gold=GOLD_YES, scaffolding=True, rigor=True),
+        record("long", gold=GOLD_YES, scaffolding=True, rigor=True),
     ]
 
-    scaffolding = E.evaluate(records)[0]
+    scaffolding = E.evaluate(records, None, {"short": 3, "long": 9})[0]
 
     assert scaffolding["all"]["tp"] == 2
     assert scaffolding["short"]["tp"] == 1
     assert scaffolding["short"]["moments"] == 1
     assert scaffolding["short"]["of_moments"] == 2
-    assert scaffolding["short"]["turns"] == 5
+    assert scaffolding["short"]["turns"] == 3
+
+
+def test_without_tutor_turn_counts_every_moment_is_unknown():
+    records = [record("a", gold=GOLD_YES, scaffolding=True, rigor=True)]
+
+    short = E.evaluate(records)[0]["short"]
+
+    assert (short["n"], short["unknown"], short["of_moments"]) == (0, 1, 0)
 
 
 def test_the_short_subset_drops_gold_negatives_too():
-    """Unlike the agreed subset, it slices the excerpt rather than the labels."""
+    """Unlike the agreed subset, it slices the moments rather than the labels."""
     records = [
-        record("short", gold=GOLD_YES, scaffolding=True, rigor=True, turns=2),
-        record("long", gold=GOLD_NO, scaffolding=True, rigor=True, turns=30),
+        record("short", gold=GOLD_YES, scaffolding=True, rigor=True),
+        record("long", gold=GOLD_NO, scaffolding=True, rigor=True),
     ]
 
-    scaffolding = E.evaluate(records)[0]
+    scaffolding = E.evaluate(records, None, {"short": 2, "long": 9})[0]
 
     assert (scaffolding["all"]["tp"], scaffolding["all"]["fp"]) == (1, 1)
     assert (scaffolding["short"]["tp"], scaffolding["short"]["fp"]) == (1, 0)
 
 
 def test_the_short_threshold_is_configurable():
-    records = [record("a", gold=GOLD_YES, scaffolding=True, rigor=True, turns=7)]
+    records = [record("a", gold=GOLD_YES, scaffolding=True, rigor=True)]
 
-    assert E.evaluate(records, None, 6)[0]["short"]["n"] == 0
-    assert E.evaluate(records, None, 7)[0]["short"]["n"] == 1
+    assert E.evaluate(records, None, {"a": 7}, 6)[0]["short"]["n"] == 0
+    assert E.evaluate(records, None, {"a": 7}, 7)[0]["short"]["n"] == 1
 
 
 # ===========================================================================
@@ -344,9 +350,8 @@ def _write_predictions(
             rigor=True,
             over=True,
             asked=True,
-            turns=2,
         ),
-        record("b", gold=GOLD_NO, scaffolding=True, rigor=False, turns=30),
+        record("b", gold=GOLD_NO, scaffolding=True, rigor=False),
     ]
     (version_dir / f"{split}.jsonl").write_text(
         "".join(json.dumps(r) + "\n" for r in records), encoding="utf-8"
@@ -355,17 +360,50 @@ def _write_predictions(
 
 
 def _write_ground_truth(tmp_path, split="dev", agreement=None):
-    """Ground truth for the two moments _write_predictions writes."""
+    """Ground truth for the two moments _write_predictions writes.
+
+    Both moments cut at turn 1 of transcript t1 (see _write_transcripts): "a"
+    ends at turn 5, two tutor turns after the cut, and "b" at turn 11, five.
+    """
     gt_dir = tmp_path / "ground_truth"
     gt_dir.mkdir(exist_ok=True)
+    moment = {
+        "source": "tutoring_provider_a",
+        "transcript_id": "t1",
+        "start_turn": 1,
+        "cut_turn": 1,
+    }
     records = [
-        {"moment_id": "a", "labels": GOLD_YES, "agreement": agreement or AGREED},
-        {"moment_id": "b", "labels": GOLD_NO, "agreement": AGREED},
+        moment
+        | {
+            "moment_id": "a",
+            "end_turn": 5,
+            "labels": GOLD_YES,
+            "agreement": agreement or AGREED,
+        },
+        moment
+        | {"moment_id": "b", "end_turn": 11, "labels": GOLD_NO, "agreement": AGREED},
     ]
     (gt_dir / f"{split}.jsonl").write_text(
         "".join(json.dumps(r) + "\n" for r in records), encoding="utf-8"
     )
     return str(gt_dir)
+
+
+def _write_transcripts(tmp_path):
+    """Transcript t1: tutor on odd turns, student on even, 11 turns."""
+    path = tmp_path / "tutoring_provider_a.jsonl"
+    turns = [
+        {
+            "turn_number": n,
+            "role": "tutor" if n % 2 else "student",
+            "text": "x",
+            "start_seconds": n,
+        }
+        for n in range(1, 12)
+    ]
+    path.write_text(json.dumps({"transcript_id": "t1", "turns": turns}) + "\n")
+    return str(path)
 
 
 def test_cli_reports_and_writes_json(tmp_path, capsys):
@@ -404,36 +442,44 @@ def test_cli_reports_both_subsets(tmp_path, capsys):
     assert "contested moments left out" in out
 
 
-def test_cli_reports_the_short_moments(tmp_path, capsys):
-    pred_dir = _write_predictions(tmp_path)
+def _short_argv(tmp_path):
+    return [
+        "--pred-dir",
+        _write_predictions(tmp_path),
+        "--ground-truth-dir",
+        _write_ground_truth(tmp_path),
+        "--transcripts",
+        _write_transcripts(tmp_path),
+    ]
 
-    assert E.main(["--pred-dir", pred_dir, "--ground-truth-dir", str(tmp_path)]) == 0
+
+def test_cli_reports_the_short_moments(tmp_path, capsys):
+    """Tutor turns are counted from the transcripts: "a" has 2, "b" 5."""
+    assert E.main(_short_argv(tmp_path)) == 0
 
     out = capsys.readouterr().out
-    assert "5 or fewer turns after the cut" in out
+    assert "3 or fewer tutor turns after the cut" in out
     assert "1 of 2 moment(s)" in out
 
 
-def test_cli_short_turns_sets_the_threshold(tmp_path, capsys):
-    pred_dir = _write_predictions(tmp_path)
-
-    assert (
-        E.main(
-            [
-                "--pred-dir",
-                pred_dir,
-                "--ground-truth-dir",
-                str(tmp_path),
-                "--short-turns",
-                "40",
-            ]
-        )
-        == 0
-    )
+def test_cli_short_tutor_turns_sets_the_threshold(tmp_path, capsys):
+    assert E.main([*_short_argv(tmp_path), "--short-tutor-turns", "5"]) == 0
 
     out = capsys.readouterr().out
-    assert "40 or fewer turns after the cut" in out
+    assert "5 or fewer tutor turns after the cut" in out
     assert "2 of 2 moment(s)" in out
+
+
+def test_cli_without_transcripts_leaves_the_short_block_empty(tmp_path, capsys):
+    """Missing transcripts cost the short block, not the run."""
+    argv = _short_argv(tmp_path)
+    argv[-1] = str(tmp_path / "nope.jsonl")
+
+    assert E.main(argv) == 0
+
+    out = capsys.readouterr().out
+    assert "0 of 0 moment(s)" in out
+    assert "2 moment(s) have no tutor-turn count" in out
 
 
 def test_cli_reports_the_full_numbers_without_a_ground_truth(tmp_path, capsys):

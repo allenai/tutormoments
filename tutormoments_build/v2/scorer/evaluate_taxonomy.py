@@ -19,11 +19,12 @@ For the model, the compared families are the ones the gold
 prompt was told.
 
 **Short moments.** The model's predictions are also scored over only the moments
-with ``--short-turns`` (5 by default) or fewer dialogue turns after the cut, as
-``evaluate_scorer`` does: a short post-cut span gives less to label from, so this
-checks whether errors cluster there. The count is the record's
-``post_cut_dialogue_rows`` (dialogue turns only, screen activity not counted); a
-record without it cannot be placed and is counted and left out of the block.
+with ``--short-tutor-turns`` (3 by default, a replay's length) or fewer tutor
+turns after the cut, as ``evaluate_scorer`` does. The count is
+``excerpts.count_tutor_turns`` over the annotated moment, read from the
+transcripts (``--transcripts``) between the ground truth's cut and end: a run of
+consecutive tutor rows is one turn, and screen activity is not counted. A moment
+with no count cannot be placed and is counted and left out of the block.
 
 Gold is read from the release build's ``annotations/<provider>.jsonl``
 (``DEFAULT_ANNOTATIONS_FILES``), using the adjudicators only. Each adjudicator's
@@ -66,7 +67,7 @@ Usage::
     python -m tutormoments_build.v2.scorer.evaluate_taxonomy --splits dev test
     python -m tutormoments_build.v2.scorer.evaluate_taxonomy --json scores.json
     python -m tutormoments_build.v2.scorer.evaluate_taxonomy --prompt-version 1
-    python -m tutormoments_build.v2.scorer.evaluate_taxonomy --short-turns 3
+    python -m tutormoments_build.v2.scorer.evaluate_taxonomy --short-tutor-turns 2
 
 Predictions are read from ``<pred-dir>/<model>/<prompt-version>/<width>/``, and
 each version directory is scored with that version's own label vocabulary. By
@@ -90,9 +91,11 @@ from tutormoments_build.v2.ground_truth.build_ground_truth import (
 )
 from tutormoments_build.v2.scorer.classify_excerpts import DEFAULT_SPLITS
 from tutormoments_build.v2.scorer.evaluate_scorer import (
-    SHORT_POST_CUT_TURNS,
+    DEFAULT_TRANSCRIPTS,
+    SHORT_TUTOR_TURNS,
     find_prompt_versions,
     find_widths,
+    load_tutor_turns,
     read_ground_truth,
     short_records,
 )
@@ -661,18 +664,18 @@ def report_model(result: dict, vocabulary: list[str]) -> str:
         )
 
     short = result["short"]
-    lines += ["", f"  {short['turns']} or fewer turns after the cut", ""]
+    lines += ["", f"  {short['turns']} or fewer tutor turns after the cut", ""]
     lines += _metrics_table(short["groups"], "gold", "model")
     if short["dropped"]:
         lines.append(f"  not compared:  {_dropped_line(Counter(short['dropped']))}")
     lines.append(
-        f"  {short['moments']} of {short['of_moments']} moment(s); turns are "
-        "dialogue turns after the cut, screen activity not counted"
+        f"  {short['moments']} of {short['of_moments']} moment(s); tutor turns "
+        "in the annotated moment, consecutive tutor rows counted as one"
     )
     if short["unknown"]:
         lines.append(
-            f"  {short['unknown']} moment(s) have no post-cut turn count "
-            "and are left out of this block"
+            f"  {short['unknown']} moment(s) have no tutor-turn count (not in "
+            "the ground truth or transcripts) and are left out of this block"
         )
     lines.append("")
     return "\n".join(lines)
@@ -704,11 +707,14 @@ def evaluate_predictions(
     gold: dict[str, dict],
     predictions: dict[str, dict],
     categories: dict[str, str],
-    short_turns: int = SHORT_POST_CUT_TURNS,
+    tutor_turns: dict[str, int] | None = None,
+    short_turns: int = SHORT_TUTOR_TURNS,
 ) -> dict:
     pairs, dropped = pair(gold, predictions)
     unknown = Counter(label for p in pairs for label in p["pred_unknown"])
-    short, short_unknown = short_records(list(predictions.values()), short_turns)
+    short, short_unknown = short_records(
+        list(predictions.values()), tutor_turns or {}, short_turns
+    )
     short_pairs, short_dropped = pair(gold, {r["moment_id"]: r for r in short})
     return {
         "short": {
@@ -806,11 +812,19 @@ def build_parser() -> argparse.ArgumentParser:
         "annotations', or naming none (refused by default)",
     )
     parser.add_argument(
-        "--short-turns",
+        "--transcripts",
+        nargs="+",
+        default=list(DEFAULT_TRANSCRIPTS),
+        metavar="FILE",
+        help="One transcripts file per provider, to count each moment's tutor "
+        "turns after the cut for the short block",
+    )
+    parser.add_argument(
+        "--short-tutor-turns",
         type=int,
-        default=SHORT_POST_CUT_TURNS,
+        default=SHORT_TUTOR_TURNS,
         metavar="N",
-        help="Also score the moments with N or fewer dialogue turns after the cut",
+        help="Also score the moments with N or fewer tutor turns after the cut",
     )
     parser.add_argument(
         "--json",
@@ -837,6 +851,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     release = release_data.provenance(read)
     print(f"release build: {release['build_id']}")
+    tutor_turns = load_tutor_turns(args.ground_truth_dir, args.transcripts)
 
     results = []
     refused = 0
@@ -894,7 +909,11 @@ def main(argv: list[str] | None = None) -> int:
                         "context_turns": width,
                         "split": split,
                         **evaluate_predictions(
-                            gold, predictions, categories, args.short_turns
+                            gold,
+                            predictions,
+                            categories,
+                            tutor_turns,
+                            args.short_tutor_turns,
                         ),
                         "release_builds": release_data.record_builds(
                             predictions.values()

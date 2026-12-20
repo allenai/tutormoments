@@ -84,6 +84,9 @@ DEFAULT_CONTEXT_WIDTHS = (FULL, 20, 5)
 # so printing either would add noise a reader cannot act on.
 CUT_POINT = ">>> CUT POINT <<<"
 
+# A tutor dialogue row's role in the rendered row list.
+TUTOR = "TUTOR"
+
 
 def width_key(width: int | None) -> str:
     """The ``excerpts`` key one width is filed under.
@@ -372,26 +375,10 @@ def build_record(
     }
 
 
-def build(
-    ground_truth_dir: str,
-    transcripts_paths: "tuple[str, ...] | list[str]",
-    *,
-    context_widths: "tuple[int | None, ...]" = DEFAULT_CONTEXT_WIDTHS,
-    max_context_rows: int | None = None,
-) -> tuple[dict[str, list[dict]], Counter]:
-    """Return ({output stem: [excerpt record, ...]}, per-reason drop counts).
-
-    ``transcripts_paths`` holds one file per provider; a moment is looked up only
-    in the file named after its ``source``.
-    """
-    release_data.require_local([ground_truth_dir, *transcripts_paths])
-    ground_truth = load_ground_truth(ground_truth_dir)
-    moments = [moment for records in ground_truth.values() for moment in records]
-    release = release_data.provenance(
-        [os.path.join(ground_truth_dir, f"{stem}.jsonl") for stem in ground_truth]
-        + list(transcripts_paths)
-    )
-
+def _transcript_indexes(
+    moments: list[dict], transcripts_paths: "tuple[str, ...] | list[str]"
+) -> dict[str, TranscriptIndex]:
+    """{provider: TranscriptIndex}, each loading only its own moments' transcripts."""
     indexes: dict[str, TranscriptIndex] = {}
     for path in transcripts_paths:
         source = source_of_transcripts(path)
@@ -407,10 +394,17 @@ def build(
             path,
             index.total,
         )
+    return indexes
 
-    out: dict[str, list[dict]] = {stem: [] for stem in ground_truth}
-    dropped: Counter = Counter()
 
+def _resolved_moments(
+    ground_truth: dict[str, list[dict]],
+    indexes: dict[str, TranscriptIndex],
+    dropped: Counter,
+):
+    """Yield (split stem, moment with its ``*_index`` boundaries, transcript rows,
+    conversation id) for every moment that resolves; count the rest in
+    ``dropped`` by reason."""
     for stem, records in ground_truth.items():
         for moment in records:
             source = moment.get("source")
@@ -433,27 +427,99 @@ def build(
                     moment["moment_id"],
                 )
                 continue
-
-            rows = index.rows(transcript_id)
             try:
                 resolved = moment | resolve_boundaries(
                     moment, index.turn_rows(transcript_id)
-                )
-                record = build_record(
-                    resolved,
-                    rows,
-                    index.conversation_id(transcript_id) or transcript_id,
-                    context_widths=context_widths,
-                    max_context_rows=max_context_rows,
                 )
             except IndexError as error:
                 dropped["boundaries_out_of_range"] += 1
                 logger.warning("moment %s: %s", moment["moment_id"], error)
                 continue
-            record["release"] = release
-            out[stem].append(record)
+            yield (
+                stem,
+                resolved,
+                index.rows(transcript_id),
+                index.conversation_id(transcript_id) or transcript_id,
+            )
+
+
+def build(
+    ground_truth_dir: str,
+    transcripts_paths: "tuple[str, ...] | list[str]",
+    *,
+    context_widths: "tuple[int | None, ...]" = DEFAULT_CONTEXT_WIDTHS,
+    max_context_rows: int | None = None,
+) -> tuple[dict[str, list[dict]], Counter]:
+    """Return ({output stem: [excerpt record, ...]}, per-reason drop counts).
+
+    ``transcripts_paths`` holds one file per provider; a moment is looked up only
+    in the file named after its ``source``.
+    """
+    release_data.require_local([ground_truth_dir, *transcripts_paths])
+    ground_truth = load_ground_truth(ground_truth_dir)
+    moments = [moment for records in ground_truth.values() for moment in records]
+    release = release_data.provenance(
+        [os.path.join(ground_truth_dir, f"{stem}.jsonl") for stem in ground_truth]
+        + list(transcripts_paths)
+    )
+    indexes = _transcript_indexes(moments, transcripts_paths)
+
+    out: dict[str, list[dict]] = {stem: [] for stem in ground_truth}
+    dropped: Counter = Counter()
+    for stem, resolved, rows, conversation_id in _resolved_moments(
+        ground_truth, indexes, dropped
+    ):
+        record = build_record(
+            resolved,
+            rows,
+            conversation_id,
+            context_widths=context_widths,
+            max_context_rows=max_context_rows,
+        )
+        record["release"] = release
+        out[stem].append(record)
 
     return out, dropped
+
+
+def count_tutor_turns(rows: list[dict], cut_index: int, end_index: int) -> int:
+    """Tutor turns after the cut, through ``end_index``.
+
+    A turn is a run of consecutive dialogue rows from one role, so several
+    tutor rows in a row are one turn. Enrichment rows (screen activity, pauses)
+    neither start nor end a turn; any other dialogue row ends a tutor turn. The
+    count starts fresh after the cut: a tutor run that crosses the cut counts
+    its post-cut rows as turn 1, as a replay's first tutor reply is.
+    """
+    turns, prev_role = 0, None
+    for row in rows[cut_index + 1 : end_index + 1]:
+        if row["turn_number"] is None:
+            continue
+        if row["role"] == TUTOR and prev_role != TUTOR:
+            turns += 1
+        prev_role = row["role"]
+    return turns
+
+
+def tutor_turns_by_moment(
+    ground_truth_dir: str, transcripts_paths: "tuple[str, ...] | list[str]"
+) -> dict[str, int]:
+    """{moment_id: tutor turns after the cut} over the annotated moment.
+
+    Counted from the transcripts between the ground truth's cut and end, so it
+    describes the moment, not any one excerpt or replay made from it. A moment
+    that does not resolve is left out.
+    """
+    release_data.require_local([ground_truth_dir, *transcripts_paths])
+    ground_truth = load_ground_truth(ground_truth_dir)
+    moments = [moment for records in ground_truth.values() for moment in records]
+    indexes = _transcript_indexes(moments, transcripts_paths)
+    return {
+        resolved["moment_id"]: count_tutor_turns(
+            rows, resolved["cut_index"], resolved["end_index"]
+        )
+        for _, resolved, rows, _ in _resolved_moments(ground_truth, indexes, Counter())
+    }
 
 
 def write_split(out_dir: str, stem: str, records: list[dict]) -> str:

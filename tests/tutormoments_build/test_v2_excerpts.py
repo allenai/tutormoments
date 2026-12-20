@@ -559,6 +559,11 @@ class TestBuildAcrossProviders:
         with pytest.raises(ValueError, match="tutoring_provider_a"):
             E.build(gt, [a, a])
 
+    def test_tutor_turns_are_counted_for_the_moments_that_resolve(self, sources):
+        """One tutor turn after the cut in each provider's moment, the screen
+        update before it in A not counted; unresolved moments are left out."""
+        assert E.tutor_turns_by_moment(*sources) == {"ma": 1, "mc": 1}
+
     def test_every_record_names_the_inputs_it_was_built_from(self, sources):
         gt, (a, c) = sources
         out, _ = E.build(gt, [a, c], context_widths=(E.FULL,))
@@ -635,6 +640,43 @@ class TestDefaults:
 
     def test_splits_are_the_releases_dev_and_test(self):
         assert E.SPLIT_STEMS == ("dev", "test")
+
+
+# ===========================================================================
+# Tutor turns after the cut
+# ===========================================================================
+
+
+def _role_rows(roles):
+    """Rows by role; ``ENR`` is an enrichment, which has no turn number."""
+    return [
+        {"turn_number": None, "role": "", "text": "[PAUSE] 2s"}
+        if role == "ENR"
+        else {"turn_number": i, "role": role, "text": "x"}
+        for i, role in enumerate(roles)
+    ]
+
+
+class TestCountTutorTurns:
+    def test_a_run_of_tutor_rows_is_one_turn(self):
+        rows = _role_rows(["STUDENT", "TUTOR", "TUTOR", "STUDENT", "TUTOR"])
+        assert E.count_tutor_turns(rows, 0, 4) == 2
+
+    def test_an_enrichment_does_not_split_a_tutor_turn(self):
+        rows = _role_rows(["STUDENT", "TUTOR", "ENR", "TUTOR"])
+        assert E.count_tutor_turns(rows, 0, 3) == 1
+
+    def test_an_unattributed_row_ends_a_tutor_turn(self):
+        rows = _role_rows(["STUDENT", "TUTOR", "UNATTRIBUTED", "TUTOR"])
+        assert E.count_tutor_turns(rows, 0, 3) == 2
+
+    def test_a_tutor_run_across_the_cut_counts_from_the_cut(self):
+        rows = _role_rows(["TUTOR", "TUTOR", "STUDENT"])
+        assert E.count_tutor_turns(rows, 0, 2) == 1
+
+    def test_only_rows_through_the_end_count(self):
+        rows = _role_rows(["STUDENT", "TUTOR", "STUDENT", "TUTOR"])
+        assert E.count_tutor_turns(rows, 0, 2) == 1
 
 
 # ===========================================================================

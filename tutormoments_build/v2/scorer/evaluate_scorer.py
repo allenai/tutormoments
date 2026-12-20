@@ -10,8 +10,8 @@ Every task is reported in up to three blocks:
   all moments        every moment with a usable prediction
   agreed             only the moments the ground truth flags as agreed for that
                      construct (the per-record ``agreement`` flags)
-  short moments      only the moments with ``--short-turns`` (5 by default) or
-                     fewer dialogue turns after the cut point
+  short moments      only the moments with ``--short-tutor-turns`` (3 by
+                     default) or fewer tutor turns after the cut point
 
 The agreed block needs ``agreement`` flags on the ground-truth records. The
 current build (``build_ground_truth.py``) resolves each label by majority vote
@@ -22,11 +22,14 @@ agreed for rigor and contested for scaffolding, and it is scored in the agreed
 block of the one and not the other.
 
 The short-moment block is a different cut of the same predictions: how the
-model does when there is little tutoring after the cut to read. It is a slice on
-the excerpt, not on the labels, so it drops positives and negatives alike and
-its precision and recall both move freely. The turn count
-is ``post_cut_dialogue_rows``, written by the excerpt builder -- dialogue turns
-only, so the screen-activity rows in the span are not counted as turns.
+model does on moments about as long as a replay, which runs 3 tutor turns. It is
+a slice on the moment, not on the labels, so it drops positives and negatives
+alike and its precision and recall both move freely. The count is
+``excerpts.count_tutor_turns`` over the annotated moment, read from the
+transcripts (``--transcripts``) between the ground truth's cut and end: a run
+of consecutive tutor rows is one turn, and screen activity is not counted. It
+describes the moment, not the file scored, so the block holds the same moments
+whether the predictions read the full or a truncated excerpt.
 
 Per-annotator values are not in the prediction records, so the agreement flags
 are read back from the ground truth (``--ground-truth-dir``, by default the
@@ -61,7 +64,7 @@ Usage::
     python -m tutormoments_build.v2.scorer.evaluate_scorer --prompt-version 1
     python -m tutormoments_build.v2.scorer.evaluate_scorer --context-turns 20
     python -m tutormoments_build.v2.scorer.evaluate_scorer --splits dev test
-    python -m tutormoments_build.v2.scorer.evaluate_scorer --short-turns 3
+    python -m tutormoments_build.v2.scorer.evaluate_scorer --short-tutor-turns 2
     python -m tutormoments_build.v2.scorer.evaluate_scorer --ground-truth-dir temp/release/builds/<build_id>/benchmark
 
 Without ``--prompt-version`` or ``--context-turns``, every prompt version and
@@ -88,10 +91,11 @@ logger = logging.getLogger("tutormoments_build.v2.scorer.evaluate_scorer")
 
 DEFAULT_GROUND_TRUTH_DIR = excerpts.DEFAULT_GROUND_TRUTH_DIR
 
-# Moments with at most this many dialogue turns after the cut get their own
-# report block: a short post-cut span gives less to classify from, so we check
-# whether errors cluster there.
-SHORT_POST_CUT_TURNS = 5
+# Moments with at most this many tutor turns after the cut get their own report
+# block. Replays and the truncated human excerpts run 3 tutor turns, so this
+# block is the human moments of the same length.
+SHORT_TUTOR_TURNS = 3
+DEFAULT_TRANSCRIPTS = excerpts.DEFAULT_TRANSCRIPTS
 
 # (task name, prediction pass, field in that pass, gold field in labels)
 TASKS = (
@@ -223,16 +227,19 @@ def agreed_records(
     return kept, unknown
 
 
-def short_records(records: list[dict], max_turns: int) -> tuple[list[dict], int]:
-    """Records with ``max_turns`` or fewer dialogue turns after the cut.
+def short_records(
+    records: list[dict], tutor_turns: dict[str, int], max_turns: int
+) -> tuple[list[dict], int]:
+    """Records whose moment has ``max_turns`` or fewer tutor turns after the cut.
 
-    Returns (kept, n_unknown); unknown is a record written before
-    ``post_cut_dialogue_rows`` existed, which cannot be placed on either side of
-    the threshold, so it is counted and dropped rather than guessed at.
+    ``tutor_turns`` is ``excerpts.tutor_turns_by_moment``. Returns (kept,
+    n_unknown); unknown is a moment with no count (not in the ground truth, or
+    its transcript not found), which cannot be placed on either side of the
+    threshold, so it is counted and dropped rather than guessed at.
     """
     kept, unknown = [], 0
     for record in records:
-        turns = record.get("post_cut_dialogue_rows")
+        turns = tutor_turns.get(record["moment_id"])
         if turns is None:
             unknown += 1
             continue
@@ -361,17 +368,18 @@ def find_widths(version_dir: str, width: str | None) -> list[str]:
 def evaluate(
     records: list[dict],
     agreement: dict[str, dict] | None = None,
-    short_turns: int = SHORT_POST_CUT_TURNS,
+    tutor_turns: dict[str, int] | None = None,
+    short_turns: int = SHORT_TUTOR_TURNS,
 ) -> list[dict]:
     """Score every task over one split's prediction records.
 
     Each row carries three subsets: ``all``, every moment with a usable
     prediction; ``agreed``, only the moments the ground truth flags as agreed on
     that construct, and None when there are no agreement flags to join against;
-    and ``short``, only the moments with ``short_turns`` or fewer dialogue
-    turns after the cut point.
+    and ``short``, only the moments with ``short_turns`` or fewer tutor turns
+    after the cut point (``tutor_turns``; with none, every moment is unknown).
     """
-    short, short_unknown = short_records(records, short_turns)
+    short, short_unknown = short_records(records, tutor_turns or {}, short_turns)
 
     rows = []
     for name, pass_name, field, gold_field in TASKS:
@@ -473,17 +481,17 @@ def report(
         ]
 
     short = rows[0]["short"]
-    lines += ["", f"  {short['turns']} or fewer turns after the cut"]
+    lines += ["", f"  {short['turns']} or fewer tutor turns after the cut"]
     lines += [_score_line(row["task"], row["short"]) for row in rows]
     lines += _no_gold_lines(rows, "short")
     lines.append(
-        f"  {short['moments']} of {short['of_moments']} moment(s); turns are "
-        "dialogue turns after the cut, screen activity not counted"
+        f"  {short['moments']} of {short['of_moments']} moment(s); tutor turns "
+        "in the annotated moment, consecutive tutor rows counted as one"
     )
     if short["unknown"]:
         lines.append(
-            f"  {short['unknown']} moment(s) predate the post-cut turn count "
-            "and are left out of this block"
+            f"  {short['unknown']} moment(s) have no tutor-turn count (not in "
+            "the ground truth or transcripts) and are left out of this block"
         )
 
     lines += [
@@ -492,11 +500,24 @@ def report(
         "prediction and are left out of n, not counted as 'no'",
     ]
     lines.append(
-        "  the short block slices the excerpt, not the labels, so it drops "
+        "  the short block slices the moments, not the labels, so it drops "
         "positives and negatives alike"
     )
     lines.append("")
     return "\n".join(lines)
+
+
+def load_tutor_turns(ground_truth_dir: str, transcripts: list[str]) -> dict[str, int]:
+    """``excerpts.tutor_turns_by_moment``, or {} when its inputs are not here.
+
+    A missing ground truth or transcripts file costs the short block, not the
+    run: every moment is then reported as having no count.
+    """
+    try:
+        return excerpts.tutor_turns_by_moment(ground_truth_dir, transcripts)
+    except FileNotFoundError as error:
+        logger.warning("%s; the short-moment block will be empty", error)
+        return {}
 
 
 # ===========================================================================
@@ -553,12 +574,20 @@ def build_parser() -> argparse.ArgumentParser:
         help="Which prediction splits to score",
     )
     parser.add_argument(
-        "--short-turns",
+        "--transcripts",
+        nargs="+",
+        default=list(DEFAULT_TRANSCRIPTS),
+        metavar="FILE",
+        help="One transcripts file per provider, to count each moment's tutor "
+        "turns after the cut for the short block",
+    )
+    parser.add_argument(
+        "--short-tutor-turns",
         type=int,
-        default=SHORT_POST_CUT_TURNS,
+        default=SHORT_TUTOR_TURNS,
         metavar="N",
-        help="Report a separate block over the moments with N or fewer "
-        "dialogue turns after the cut point",
+        help="Report a separate block over the moments with N or fewer tutor "
+        "turns after the cut point",
     )
     parser.add_argument(
         "--json",
@@ -594,6 +623,8 @@ def main(argv: list[str] | None = None) -> int:
                     "agreement subset",
                     split,
                 )
+
+    tutor_turns = load_tutor_turns(args.ground_truth_dir, args.transcripts)
 
     results = []
     refused = 0
@@ -640,7 +671,12 @@ def main(argv: list[str] | None = None) -> int:
                                 path,
                                 ", ".join(stale[:3]),
                             )
-                    rows = evaluate(predictions, agreement[split], args.short_turns)
+                    rows = evaluate(
+                        predictions,
+                        agreement[split],
+                        tutor_turns,
+                        args.short_tutor_turns,
+                    )
                     results.append(
                         {
                             "model": model,

@@ -428,20 +428,17 @@ def test_allow_build_mismatch_scores_them_anyway(tmp_path, monkeypatch):
     assert results["1"]["release_builds"] == ["b2"]
 
 
-def test_short_block_keeps_only_moments_at_or_under_the_turn_count():
+def test_short_block_keeps_only_moments_at_or_under_the_tutor_turn_count():
     hint = {"category": "hint", "family": "scaffolding", "evidence": "2"}
-    predictions = {}
-    for moment_id, turns in (("short", 3), ("edge", 5), ("long", 9), ("old", None)):
-        record = _pred(moment_id, [hint])
-        if turns is not None:
-            record["post_cut_dialogue_rows"] = turns
-        predictions[moment_id] = record
+    predictions = {m: _pred(m, [hint]) for m in ("short", "edge", "long", "missing")}
     gold = {m: _gold(scaffolding=["hint"]) for m in predictions}
     cats = {"hint": "scaffolding", "define_term": "rigor"}
+    tutor_turns = {"short": 1, "edge": 3, "long": 4}
 
-    result = E.evaluate_predictions(gold, predictions, cats, short_turns=5)
+    result = E.evaluate_predictions(gold, predictions, cats, tutor_turns)
 
     short = result["short"]
+    assert short["turns"] == 3
     assert (short["moments"], short["of_moments"], short["unknown"]) == (2, 3, 1)
     assert short["groups"]["all"]["n"] == 2
     assert result["groups"]["all"]["n"] == 4

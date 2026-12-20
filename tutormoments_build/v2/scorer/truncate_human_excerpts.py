@@ -51,7 +51,7 @@ from collections import Counter
 from tutormoments_build.annotation_viewer.transcripts import TranscriptIndex
 from tutormoments_build.v2.common import excerpts as X
 
-TUTOR = "TUTOR"
+TUTOR = X.TUTOR
 DEFAULT_REPLAY_DIR = "outputs/v2_human_reference"
 # ended_via for a human span that ran out before N tutor turns.
 MOMENT_END = "MOMENT_END"
@@ -62,6 +62,8 @@ def tutor_turn_end(
     rows: list[dict], cut_index: int, end_index: int, max_turns: int
 ) -> int | None:
     """Index of the last dialogue row of the `max_turns`-th tutor turn after the cut.
+
+    Turns are counted as `excerpts.count_tutor_turns` counts them.
 
     None when the moment ends inside or at that turn, so there is nothing to cut.
     """
@@ -81,18 +83,6 @@ def tutor_turn_end(
             last_tutor = i
         prev_role = role
     return None
-
-
-def count_tutor_turns(rows: list[dict], cut_index: int, end_index: int) -> int:
-    """Tutor turns after the cut, through `end_index`, counted as `tutor_turn_end` does."""
-    turns, prev_role = 0, None
-    for row in rows[cut_index + 1 : end_index + 1]:
-        if row["turn_number"] is None:
-            continue
-        if row["role"] == TUTOR and prev_role != TUTOR:
-            turns += 1
-        prev_role = row["role"]
-    return turns
 
 
 def as_replay(record: dict, tutor_turns: int) -> dict:
@@ -296,7 +286,7 @@ def main(argv: list[str] | None = None) -> int:
             counts["rows_before"] += r["post_cut_rows"]
             counts["rows_after"] += t["post_cut_rows"]
             out.append(t)
-            turns = count_tutor_turns(rows, t["cut_index"], t["end_index"])
+            turns = X.count_tutor_turns(rows, t["cut_index"], t["end_index"])
             counts[f"tutor_turns_{min(turns, args.max_tutor_turns)}"] += 1
             replays.append(as_replay(t, turns))
         print(
