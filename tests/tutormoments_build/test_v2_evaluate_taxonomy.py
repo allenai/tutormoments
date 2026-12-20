@@ -195,9 +195,7 @@ def test_gold_keeps_each_familys_union_apart():
     }
 
 
-def test_mapped_gold_vocabulary_is_the_prompts():
-    prompt = set(T.parse_categories(T.load_template()))
-    gold_names = {
+_GOLD_NAMES = {
         "guiding_questions",
         "break_into_steps",
         "re_explain",
@@ -219,9 +217,34 @@ def test_mapped_gold_vocabulary_is_the_prompts():
         "define_term",
         "find_fix_errors",
     }
-    # Gold simpler_language is scored as re_explain, so the prompt's
-    # simpler_language has no gold counterpart.
-    assert {E.gold_label(n) for n in gold_names} == prompt - {"simpler_language"}
+
+
+def _prompt_versions():
+    return T.available_prompt_versions(T.PROMPT_ROOT)
+
+
+@pytest.mark.parametrize("version", _prompt_versions())
+def test_mapped_gold_vocabulary_is_each_prompts(version):
+    prompt = set(T.parse_categories(T.load_template(version)))
+    aliases = E.gold_aliases(version)
+    # Gold simpler_language is scored as re_explain, so a prompt listing
+    # simpler_language (v1) has no gold counterpart for it.
+    assert {E.gold_label(n, aliases) for n in _GOLD_NAMES} == prompt - {
+        "simpler_language"
+    }
+
+
+def test_grouped_prompt_maps_gold_strategies_onto_its_groups():
+    annotation = _adjudicator(
+        "a",
+        scaffolding=["guiding_questions", "co_solve", "model_example", "reduce_options"],
+        rigor=["define_term"],
+    )
+    found = E.annotation_actions(annotation, E.gold_aliases("7"))
+    assert found["by_family"]["scaffolding"] == {"co_solving", "explanation", "hint"}
+    assert found["by_family"]["rigor"] == {"define_term"}
+    # Versions without a group map keep the aliases.
+    assert E.gold_aliases("6") is E.GOLD_ALIASES
 
 
 def test_jaccard_counts_two_empty_sets_as_agreement():
@@ -367,6 +390,7 @@ def _run_versions(tmp_path, monkeypatch, *extra, build_id=None, expect=0):
         width_dir.mkdir(parents=True)
         (width_dir / "dev.jsonl").write_text(json.dumps(record) + "\n")
     monkeypatch.setattr(E, "load_template", lambda v=None: _TEMPLATES[v or "2"])
+    monkeypatch.setattr(E, "default_prompt_version", lambda: "2")
     out = tmp_path / "scores.json"
     argv = [
         "--pred-dir", str(tmp_path / "preds"),
@@ -393,6 +417,44 @@ def test_prompt_version_flag_scores_only_that_version(tmp_path, monkeypatch):
     assert sorted(_run_versions(tmp_path, monkeypatch, "--prompt-version", "1")) == [
         "1"
     ]
+
+
+def test_a_grouped_version_is_scored_against_gold_mapped_to_its_groups(
+    tmp_path, monkeypatch
+):
+    templates = {
+        "6": "### Scaffolding\n`guiding_questions`: a\n### Rigor\n`define_term`: c\n",
+        "7": "### Scaffolding\n`co_solving`: a\n### Rigor\n`define_term`: c\n",
+    }
+    annotations = tmp_path / "tutoring_provider_a.jsonl"
+    row = {
+        "source": "tutoring_provider_a",
+        "moment": {"moment_id": "m1"},
+        "annotations": [_adjudicator("a", scaffolding=["guiding_questions"])],
+    }
+    annotations.write_text(json.dumps(row))
+    labels = {"scaffolding_present": True, "rigor_present": False}
+    for version, category in (("6", "guiding_questions"), ("7", "co_solving")):
+        width_dir = tmp_path / "preds" / "m" / version / "20"
+        width_dir.mkdir(parents=True)
+        record = _pred(
+            "m1", [{"category": category, "family": "scaffolding"}], labels=labels
+        )
+        (width_dir / "dev.jsonl").write_text(json.dumps(record) + "\n")
+    monkeypatch.setattr(E, "load_template", lambda v=None: templates[v or "7"])
+    monkeypatch.setattr(E, "default_prompt_version", lambda: "7")
+    out = tmp_path / "scores.json"
+    argv = [
+        "--pred-dir", str(tmp_path / "preds"),
+        "--annotations", str(annotations),
+        "--ground-truth-dir", str(tmp_path / "no_gt"),
+        "--splits", "dev",
+        "--json", str(out),
+    ]  # fmt: skip
+    assert E.main(argv) == 0
+    results = {r["prompt_version"]: r for r in json.loads(out.read_text())}
+    for version in ("6", "7"):
+        assert results[version]["groups"][E.ALL]["micro_f1"] == 1.0
 
 
 def _gold_build(monkeypatch, build_id="b1"):

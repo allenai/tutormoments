@@ -39,8 +39,11 @@ Gold names are mapped onto the prompt's (``GOLD_ALIASES``): ``re_explain`` and
 ``different_representation`` is the prompt's ``diff_rep``, and gold
 ``simpler_language`` is scored as ``re_explain``. Only gold is remapped, so a
 predicted ``simpler_language`` never matches. Free-text "other" strategies have
-no category and are carried alongside, not compared. The history of these
-mappings is in ``prompts/v2/classify_action/README.md``.
+no category and are carried alongside, not compared. A prompt whose scaffolding
+labels are groups of the annotators' strategies has its own gold map instead
+(``GOLD_GROUPS``, e.g. version 7 maps ``guiding_questions`` to ``co_solving``),
+so each version directory's gold is mapped into that version's labels. The
+history of these mappings is in ``prompts/v2/classify_action/README.md``.
 
 A family's strategies count as gold only where the moment's gold label marks
 that family present (``FAMILY_LABELS``): scaffolding strategies when
@@ -72,7 +75,8 @@ Usage::
 Predictions are read from ``<pred-dir>/<model>/<prompt-version>/<width>/``, and
 each version directory is scored with that version's own label vocabulary. By
 default every version present is scored, side by side; ``--prompt-version``
-picks one. The first/second pass comparison uses the newest prompt's vocabulary.
+picks one. The first/second pass comparison uses the newest prompt's vocabulary
+and gold map.
 """
 
 import argparse
@@ -103,6 +107,7 @@ from tutormoments_build.v2.scorer.taxonomy import (
     ACTION_WORDING,
     DEFAULT_OUT_DIR,
     PROMPT_ROOT,
+    default_prompt_version,
     load_template,
     parse_categories,
 )
@@ -123,6 +128,30 @@ GOLD_ALIASES = {
     "different_representation": "diff_rep",
     # Annotators file "simpler alternative" moves under re_explain.
     "simpler_language": "re_explain",
+}
+
+# Prompt version -> its own gold map, for a prompt whose scaffolding labels
+# group the annotators' strategies. Versions not listed use GOLD_ALIASES. Every
+# gold scaffolding name is listed; rigor names pass through unchanged. Gold
+# only, like GOLD_ALIASES. Keep prompts/v2/classify_action/README.md in sync.
+GOLD_GROUPS = {
+    "7": {
+        "guiding_questions": "co_solving",
+        "break_into_steps": "co_solving",
+        "co_solve": "co_solving",
+        "re_explain": "explanation",
+        "re_explain_procedure": "explanation",
+        "simpler_language": "explanation",
+        "different_representation": "explanation",
+        "draw_diagram": "explanation",
+        "model_example": "explanation",
+        "hint": "hint",
+        "highlight_problem_text": "hint",
+        "reduce_options": "hint",
+        "remind_prior_problem": "hint",
+        "give_answer": "give_answer",
+        "state_correction": "state_correction",
+    },
 }
 
 # (gold list key, free-text key, family) in an adjudicator's final.action.
@@ -162,18 +191,26 @@ ALL = "all"
 # ===========================================================================
 
 
-def gold_label(name: str) -> str:
+def gold_aliases(version: str | None) -> dict[str, str]:
+    """The gold map for one prompt version: its ``GOLD_GROUPS`` entry, else
+    ``GOLD_ALIASES``."""
+    return GOLD_GROUPS.get(version, GOLD_ALIASES)
+
+
+def gold_label(name: str, aliases: dict[str, str] = GOLD_ALIASES) -> str:
     """A gold strategy name in the prompt's vocabulary."""
     name = name.strip().lower()
-    return GOLD_ALIASES.get(name, name)
+    return aliases.get(name, name)
 
 
-def annotation_actions(annotation: dict) -> dict | None:
+def annotation_actions(
+    annotation: dict, aliases: dict[str, str] = GOLD_ALIASES
+) -> dict | None:
     """One annotator's action labels, or None if they answered nothing.
 
     Any role: ``answered_payload`` reads an adjudicator's ``final``. Returns
     ``{"actions": set, "by_family": {family: set}, "present": {family: bool},
-    "other": {family: text}}``, with names mapped through ``GOLD_ALIASES``.
+    "other": {family: text}}``, with names mapped through ``aliases``.
     """
     payload = answered_payload(annotation)
     if payload is None:
@@ -182,7 +219,7 @@ def annotation_actions(annotation: dict) -> dict | None:
     by_family: dict[str, set[str]] = {}
     other: dict[str, str] = {}
     for list_key, other_key, family in GOLD_STRATEGY_FIELDS:
-        by_family[family] = {gold_label(name) for name in action.get(list_key) or []}
+        by_family[family] = {gold_label(name, aliases) for name in action.get(list_key) or []}
         text = str(action.get(other_key) or "").strip()
         if text:
             other[family] = text
@@ -198,14 +235,16 @@ def annotation_actions(annotation: dict) -> dict | None:
     }
 
 
-def moment_gold(annotations: list[dict]) -> dict | None:
+def moment_gold(
+    annotations: list[dict], aliases: dict[str, str] = GOLD_ALIASES
+) -> dict | None:
     """The union of a moment's answered adjudicators' labels, or None if none.
 
     ``annotations`` are a release row's entries: one per annotator and role.
     """
     answered = []
     for annotation in adjudications(annotations):
-        found = annotation_actions(annotation)
+        found = annotation_actions(annotation, aliases)
         if found is not None:
             answered.append((annotation["annotator"], found))
     if not answered:
@@ -249,19 +288,23 @@ def load_annotations(
     return out
 
 
-def gold_by_moment(annotations: dict[str, list[dict]]) -> dict[str, dict]:
+def gold_by_moment(
+    annotations: dict[str, list[dict]], aliases: dict[str, str] = GOLD_ALIASES
+) -> dict[str, dict]:
     """Return {moment_id: gold record} for every moment an adjudicator answered."""
     out: dict[str, dict] = {}
     for moment_id, moment_annotations in annotations.items():
-        gold = moment_gold(moment_annotations)
+        gold = moment_gold(moment_annotations, aliases)
         if gold is not None:
             out[moment_id] = gold
     return out
 
 
-def load_gold(annotations_paths=DEFAULT_ANNOTATIONS_FILES) -> dict[str, dict]:
+def load_gold(
+    annotations_paths=DEFAULT_ANNOTATIONS_FILES, aliases: dict[str, str] = GOLD_ALIASES
+) -> dict[str, dict]:
     """Return {moment_id: gold record} for every moment an adjudicator answered."""
-    return gold_by_moment(load_annotations(annotations_paths))
+    return gold_by_moment(load_annotations(annotations_paths), aliases)
 
 
 # ===========================================================================
@@ -368,7 +411,9 @@ def _role(annotations: list[dict], role: str) -> dict | None:
 
 
 def pass_pairs(
-    annotations: dict[str, list[dict]], moment_ids
+    annotations: dict[str, list[dict]],
+    moment_ids,
+    aliases: dict[str, str] = GOLD_ALIASES,
 ) -> tuple[list[dict], Counter]:
     """Join the first and second pass's strategies on each of ``moment_ids``.
 
@@ -387,7 +432,8 @@ def pass_pairs(
         if first is None or second is None:
             dropped[MISSING_PASS] += 1
             continue
-        first, second = annotation_actions(first), annotation_actions(second)
+        first = annotation_actions(first, aliases)
+        second = annotation_actions(second, aliases)
         if first is None or second is None:
             dropped[PASS_ABSTAINED] += 1
             continue
@@ -735,9 +781,12 @@ def evaluate_predictions(
 
 
 def evaluate_passes(
-    annotations: dict[str, list[dict]], moment_ids, categories: dict[str, str]
+    annotations: dict[str, list[dict]],
+    moment_ids,
+    categories: dict[str, str],
+    aliases: dict[str, str] = GOLD_ALIASES,
 ) -> dict:
-    pairs, dropped = pass_pairs(annotations, moment_ids)
+    pairs, dropped = pass_pairs(annotations, moment_ids, aliases)
     return {
         "groups": grouped_metrics(pairs, "first", "second", categories),
         "dropped": dict(dropped),
@@ -841,9 +890,9 @@ def main(argv: list[str] | None = None) -> int:
     setup_logging(level=args.log_level, log_file=args.log_file)
 
     # The passes have no prompt version; score them in the newest one's terms.
-    pass_categories = parse_categories(load_template())
+    pass_version = default_prompt_version()
+    pass_categories = parse_categories(load_template(pass_version))
     annotations = load_annotations(args.annotations)
-    gold = gold_by_moment(annotations)
     # The release build the gold came from (see release_data); predictions
     # made from another build are refused below.
     read = list(args.annotations) + release_data.split_files(
@@ -865,6 +914,7 @@ def main(argv: list[str] | None = None) -> int:
                     annotations,
                     [r["moment_id"] for r in ground_truth],
                     pass_categories,
+                    gold_aliases(pass_version),
                 ),
             }
             results.append(passes)
@@ -875,6 +925,7 @@ def main(argv: list[str] | None = None) -> int:
             for version in find_prompt_versions(model_dir, args.prompt_version):
                 version_dir = os.path.join(model_dir, version)
                 categories = parse_categories(load_template(version))
+                gold = gold_by_moment(annotations, gold_aliases(version))
                 for width in find_widths(version_dir, args.context_turns):
                     path = os.path.join(version_dir, width, f"{split}.jsonl")
                     if not os.path.exists(path):
