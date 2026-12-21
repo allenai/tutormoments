@@ -241,10 +241,30 @@ def test_grouped_prompt_maps_gold_strategies_onto_its_groups():
         rigor=["define_term"],
     )
     found = E.annotation_actions(annotation, E.gold_aliases("7"))
-    assert found["by_family"]["scaffolding"] == {"co_solving", "explanation", "hint"}
+    assert found["by_family"]["scaffolding"] == {
+        "guided_solving",
+        "explaining_and_modeling",
+        "cue",
+    }
     assert found["by_family"]["rigor"] == {"define_term"}
     # Versions without a group map keep the aliases.
     assert E.gold_aliases("6") is E.GOLD_ALIASES
+
+
+def test_version_11_folds_define_term_into_justify_explain():
+    annotation = _adjudicator(
+        "a",
+        scaffolding=["give_answer", "hint"],
+        rigor=["define_term", "justify_explain"],
+    )
+    found = E.annotation_actions(annotation, E.gold_aliases("11"))
+    assert found["by_family"]["scaffolding"] == {
+        "answer_or_correction",
+        "guided_solving",
+    }
+    assert found["by_family"]["rigor"] == {"justify_explain"}
+    # Earlier versions still score define_term on its own.
+    assert E.gold_label("define_term", E.gold_aliases("10")) == "define_term"
 
 
 def test_jaccard_counts_two_empty_sets_as_agreement():
@@ -264,6 +284,28 @@ def test_set_metrics_micro():
     assert m["micro_precision"] == 2 / 3 and m["micro_recall"] == 2 / 3
     assert m["per_label"]["b"]["precision"] is None
     assert m["mean_reference_labels"] == 1.5 and m["mean_compared_labels"] == 1.5
+
+
+def test_set_metrics_macro_weights_each_label_equally():
+    sets = [
+        (frozenset({"a", "b"}), frozenset({"a"})),  # a tp, b fn
+        (frozenset({"a"}), frozenset({"a", "c"})),  # a tp, c fp
+    ]
+    m = E.set_metrics(sets)
+    # a: F1 1.0; b and c: F1 0. Micro pools them (4/6); macro does not.
+    assert m["macro_f1"] == 1 / 3
+    assert E.set_metrics([])["macro_f1"] is None
+
+
+def test_set_metrics_weighted_f1_weights_labels_by_reference_count():
+    sets = [
+        (frozenset({"a", "b"}), frozenset({"a"})),  # a tp, b fn
+        (frozenset({"a"}), frozenset({"a", "c"})),  # a tp, c fp
+    ]
+    m = E.set_metrics(sets)
+    # Reference counts a 2, b 1, c 0: (2 * 1.0 + 1 * 0 + 0 * 0) / 3.
+    assert m["weighted_f1"] == 2 / 3
+    assert E.set_metrics([(frozenset(), frozenset({"c"}))])["weighted_f1"] is None
 
 
 def test_confusion_pairs_misses_with_additions_else_none():
@@ -323,7 +365,7 @@ CATEGORIES = {"hint": "scaffolding", "co_solve": "scaffolding", "define_term": "
 
 def test_groups_are_all_then_each_family_cut_to_its_own_labels():
     pairs = [
-        # Scaffolding only: the model's rigor label counts in "all" only.
+        # Scaffolding only: the model's rigor label counts in no row.
         {
             "action": "scaffold",
             "gold": frozenset({"hint"}),
@@ -345,6 +387,11 @@ def test_groups_are_all_then_each_family_cut_to_its_own_labels():
     groups = E.grouped_metrics(pairs, "gold", "pred", CATEGORIES)
     assert list(groups) == [E.ALL, "scaffolding_present", "rigor_present"]
     assert groups[E.ALL]["n"] == 3 and "confusion" not in groups[E.ALL]
+    # "all" is cut like the family rows: define_term on the scaffolding-only
+    # moment is dropped. tp define_term; fp co_solve, define_term; fn hint x2.
+    assert groups[E.ALL]["mean_compared_labels"] == 1.0
+    assert groups[E.ALL]["micro_precision"] == 1 / 3
+    assert groups[E.ALL]["micro_recall"] == 1 / 3
 
     scaffolding = groups["scaffolding_present"]
     assert scaffolding["n"] == 2
@@ -359,6 +406,24 @@ def test_groups_are_all_then_each_family_cut_to_its_own_labels():
         "define_term": {"define_term": 1},
     }
     assert E.off_family_labels(pairs, "pred", CATEGORIES) == {"define_term": 1}
+
+
+def test_per_label_table_prints_scores_per_family_in_prompt_order():
+    pairs = [
+        {"action": "scaffold", "gold": frozenset({"hint"}), "pred": frozenset({"hint", "co_solve"})},
+        {"action": "scaffold", "gold": frozenset({"co_solve"}), "pred": frozenset()},
+    ]
+    groups = E.grouped_metrics(pairs, "gold", "pred", CATEGORIES)
+    lines = E._per_label_table(groups, ["hint", "co_solve"], "gold")
+    text = "\n".join(lines)
+    # Family groups only; the pooled "all" group has no per-label section.
+    assert "scaffolding_present per label" in text and "all per label" not in text
+    rows = [line.split() for line in lines if line.strip().startswith(("hint", "co_solve"))]
+    # hint: 1 gold, tp 1 -> P 1.00 R 1.00; co_solve: 1 gold, tp 0, fp 1, fn 1 -> all 0.
+    assert rows == [
+        ["hint", "1", "1.00", "1.00", "1.00"],
+        ["co_solve", "1", "0.00", "0.00", "0.00"],
+    ]
 
 
 _TEMPLATES = {
@@ -424,7 +489,7 @@ def test_a_grouped_version_is_scored_against_gold_mapped_to_its_groups(
 ):
     templates = {
         "6": "### Scaffolding\n`guiding_questions`: a\n### Rigor\n`define_term`: c\n",
-        "7": "### Scaffolding\n`co_solving`: a\n### Rigor\n`define_term`: c\n",
+        "7": "### Scaffolding\n`guided_solving`: a\n### Rigor\n`define_term`: c\n",
     }
     annotations = tmp_path / "tutoring_provider_a.jsonl"
     row = {
@@ -434,7 +499,7 @@ def test_a_grouped_version_is_scored_against_gold_mapped_to_its_groups(
     }
     annotations.write_text(json.dumps(row))
     labels = {"scaffolding_present": True, "rigor_present": False}
-    for version, category in (("6", "guiding_questions"), ("7", "co_solving")):
+    for version, category in (("6", "guiding_questions"), ("7", "guided_solving")):
         width_dir = tmp_path / "preds" / "m" / version / "20"
         width_dir.mkdir(parents=True)
         record = _pred(
@@ -474,20 +539,22 @@ def test_predictions_from_the_gold_build_are_scored(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize("build_id", ["b2", None])
-def test_predictions_from_another_build_or_none_are_refused(
+def test_strict_refuses_predictions_from_another_build_or_none(
     tmp_path, monkeypatch, build_id
 ):
     _gold_build(monkeypatch)
     # Like evaluate_scorer: whatever else was scored is still written.
-    assert _run_versions(tmp_path, monkeypatch, build_id=build_id, expect=1) == {}
-
-
-def test_allow_build_mismatch_scores_them_anyway(tmp_path, monkeypatch):
-    _gold_build(monkeypatch)
     results = _run_versions(
-        tmp_path, monkeypatch, "--allow-build-mismatch", build_id="b2"
+        tmp_path, monkeypatch, "--no-allow-build-mismatch", build_id=build_id, expect=1
     )
-    assert results["1"]["release_builds"] == ["b2"]
+    assert results == {}
+
+
+@pytest.mark.parametrize("build_id", ["b2", None])
+def test_build_mismatch_is_scored_by_default(tmp_path, monkeypatch, build_id):
+    _gold_build(monkeypatch)
+    results = _run_versions(tmp_path, monkeypatch, build_id=build_id)
+    assert results["1"]["release_builds"] == [build_id]
 
 
 def test_short_block_keeps_only_moments_at_or_under_the_tutor_turn_count():

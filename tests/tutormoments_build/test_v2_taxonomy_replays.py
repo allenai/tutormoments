@@ -87,7 +87,7 @@ def test_classify_records_predicted_action_and_labels(monkeypatch, prompt):
         (replay("a", gold=(False, True)), classified("a", True, False)),
         (replay("b"), classified("b", False, False)),
     )
-    raw = {"taxonomy__a": {"text": '[{"evidence": "3", "category": "hint"}]'}}
+    raw = {"taxonomy__a": {"text": '[{"evidence": "3", "category": "answer_or_correction"}]'}}
     monkeypatch.setattr(
         TR.R.C,
         "run_entries",
@@ -102,7 +102,7 @@ def test_classify_records_predicted_action_and_labels(monkeypatch, prompt):
         "rigor": False,
     }
     assert a["taxonomy"]["actions"][0] == {
-        "category": "hint",
+        "category": "answer_or_correction",
         "family": "scaffolding",
         "evidence": "3",
     }

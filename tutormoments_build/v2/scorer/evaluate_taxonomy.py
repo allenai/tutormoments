@@ -6,14 +6,19 @@ and second pass annotators agree with each other on the same moments:
   jaccard    mean per-moment |A & B| / |A | B| (1.0 where both sets are empty)
   micro      precision, recall and F1 over the pooled label decisions of
              every moment
+  macro      F1 averaged over labels, each weighted equally (the labels
+             either side used)
+  weighted   F1 averaged over labels, each weighted by its reference count
   labels     mean labels per moment on each side
-  confusion  a multi-label confusion matrix (``confusion``)
+  per label  precision, recall and F1 for each category
+  confusion  a multi-label confusion matrix (``confusion``, in --json only)
 
 The metrics are reported over all compared moments, with both families' labels
 together, and then per family (``family_sets``): ``scaffolding_present`` over
 the moments where scaffolding is compared, with both sides cut to scaffolding
 strategies, and ``rigor_present`` likewise. A moment comparing both families is
-in both rows. There is one confusion matrix per family, from those same sets.
+in both rows. The per-label scores and the confusion matrix (one per family)
+come from those same sets.
 For the model, the compared families are the ones the gold
 ``scaffolding_present`` / ``rigor_present`` labels mark, the same ones the
 prompt was told.
@@ -41,7 +46,7 @@ Gold names are mapped onto the prompt's (``GOLD_ALIASES``): ``re_explain`` and
 predicted ``simpler_language`` never matches. Free-text "other" strategies have
 no category and are carried alongside, not compared. A prompt whose scaffolding
 labels are groups of the annotators' strategies has its own gold map instead
-(``GOLD_GROUPS``, e.g. version 7 maps ``guiding_questions`` to ``co_solving``),
+(``GOLD_GROUPS``, e.g. version 7 maps ``guiding_questions`` to ``guided_solving``),
 so each version directory's gold is mapped into that version's labels. The
 history of these mappings is in ``prompts/v2/classify_action/README.md``.
 
@@ -132,27 +137,50 @@ GOLD_ALIASES = {
 
 # Prompt version -> its own gold map, for a prompt whose scaffolding labels
 # group the annotators' strategies. Versions not listed use GOLD_ALIASES. Every
-# gold scaffolding name is listed; rigor names pass through unchanged. Gold
+# gold scaffolding name is listed; rigor names pass through unchanged unless
+# listed (version 11 folds define_term into justify_explain). Gold
 # only, like GOLD_ALIASES. Keep prompts/v2/classify_action/README.md in sync.
 GOLD_GROUPS = {
     "7": {
-        "guiding_questions": "co_solving",
-        "break_into_steps": "co_solving",
-        "co_solve": "co_solving",
-        "re_explain": "explanation",
-        "re_explain_procedure": "explanation",
-        "simpler_language": "explanation",
-        "different_representation": "explanation",
-        "draw_diagram": "explanation",
-        "model_example": "explanation",
-        "hint": "hint",
-        "highlight_problem_text": "hint",
-        "reduce_options": "hint",
-        "remind_prior_problem": "hint",
+        "guiding_questions": "guided_solving",
+        "break_into_steps": "guided_solving",
+        "co_solve": "guided_solving",
+        "re_explain": "explaining_and_modeling",
+        "re_explain_procedure": "explaining_and_modeling",
+        "simpler_language": "explaining_and_modeling",
+        "different_representation": "explaining_and_modeling",
+        "draw_diagram": "explaining_and_modeling",
+        "model_example": "explaining_and_modeling",
+        "hint": "cue",
+        "highlight_problem_text": "cue",
+        "reduce_options": "cue",
+        "remind_prior_problem": "cue",
         "give_answer": "give_answer",
         "state_correction": "state_correction",
     },
 }
+# Version 8 keeps version 7's groups; only the label definitions changed.
+GOLD_GROUPS["8"] = GOLD_GROUPS["7"]
+# Version 9 has three scaffolding groups: version 7's cue strategies fold into
+# guided_solving, and give_answer and state_correction become telling.
+GOLD_GROUPS["9"] = {
+    **GOLD_GROUPS["7"],
+    "hint": "guided_solving",
+    "highlight_problem_text": "guided_solving",
+    "reduce_options": "guided_solving",
+    "remind_prior_problem": "guided_solving",
+    "give_answer": "telling",
+    "state_correction": "telling",
+}
+# Version 10 keeps version 9's groups, with telling renamed answer_or_correction.
+GOLD_GROUPS["10"] = {
+    **GOLD_GROUPS["9"],
+    "give_answer": "answer_or_correction",
+    "state_correction": "answer_or_correction",
+}
+# Version 11 keeps version 10's groups and folds the rigor label define_term
+# into justify_explain.
+GOLD_GROUPS["11"] = {**GOLD_GROUPS["10"], "define_term": "justify_explain"}
 
 # (gold list key, free-text key, family) in an adjudicator's final.action.
 GOLD_STRATEGY_FIELDS = (
@@ -504,8 +532,8 @@ def confusion(sets: list[tuple[frozenset, frozenset]]) -> dict[str, Counter]:
 
 
 def set_metrics(sets: list[tuple[frozenset, frozenset]]) -> dict:
-    """Jaccard, micro precision/recall/F1 and label counts over (reference, compared)
-    label sets."""
+    """Jaccard, micro precision/recall/F1, macro and weighted F1 and label
+    counts over (reference, compared) label sets."""
     per_label: dict[str, Counter] = {}
     for reference, compared in sets:
         for label in reference | compared:
@@ -535,6 +563,24 @@ def set_metrics(sets: list[tuple[frozenset, frozenset]]) -> dict:
         "micro_precision": _ratio(totals["tp"], totals["tp"] + totals["fp"]),
         "micro_recall": _ratio(totals["tp"], totals["tp"] + totals["fn"]),
         "micro_f1": _f1(totals["tp"], totals["fp"], totals["fn"]),
+        # Unweighted mean over the labels either side used, so a rare label
+        # counts as much as a common one.
+        "macro_f1": (
+            statistics.fmean(s["f1"] for s in label_scores.values())
+            if label_scores
+            else None
+        ),
+        # Mean over labels weighted by reference count (tp + fn), so a label
+        # only the compared side used carries no weight.
+        "weighted_f1": (
+            sum(
+                (per_label[label]["tp"] + per_label[label]["fn"]) * s["f1"]
+                for label, s in label_scores.items()
+            )
+            / (totals["tp"] + totals["fn"])
+            if totals["tp"] + totals["fn"]
+            else None
+        ),
         "mean_reference_labels": (
             statistics.fmean(len(r) for r, _ in sets) if sets else None
         ),
@@ -584,8 +630,8 @@ def off_family_labels(
     """Compared labels from a family the moment does not compare, by label.
 
     For the model: e.g. a rigor strategy on a moment the prompt was told was
-    scaffolding only. They count against the all-moments row, but are in
-    neither family's row or confusion matrix.
+    scaffolding only. They are in no row's metrics and no confusion matrix;
+    this count is where they are reported.
     """
     out: Counter = Counter()
     for p in pairs:
@@ -594,12 +640,35 @@ def off_family_labels(
     return out
 
 
+def _compared_families_only(
+    labels: frozenset, action: str, categories: dict[str, str]
+) -> frozenset:
+    """``labels`` cut to the families ``action`` compares, as the family rows are."""
+    families = families_compared(action)
+    return frozenset(label for label in labels if categories.get(label) in families)
+
+
 def grouped_metrics(
     pairs: list[dict], reference: str, compared: str, categories: dict[str, str]
 ) -> dict:
     """``set_metrics`` over every pair, then per family (keyed by its gold
-    label, e.g. ``scaffolding_present``) with that family's confusion matrix."""
-    groups = {ALL: set_metrics([(p[reference], p[compared]) for p in pairs])}
+    label, e.g. ``scaffolding_present``) with that family's confusion matrix.
+
+    The all-moments row is cut to each pair's compared families, like the
+    family rows, so a label from a family the moment does not compare counts
+    nowhere; ``off_family_labels`` counts those separately.
+    """
+    groups = {
+        ALL: set_metrics(
+            [
+                tuple(
+                    _compared_families_only(p[side], p["action"], categories)
+                    for side in (reference, compared)
+                )
+                for p in pairs
+            ]
+        )
+    }
     for family, label in FAMILY_LABELS.items():
         sets = family_sets(pairs, family, reference, compared, categories)
         groups[label] = {
@@ -628,7 +697,7 @@ def _metrics_table(groups: dict, reference: str, compared: str) -> list[str]:
     """Precision and recall read ``compared`` against ``reference``."""
     header = (
         f"  {'':<22}{'n':>6}{'jaccard':>9}"
-        + "".join(f"{h:>11}" for h in ("micro-P", "micro-R", "micro-F1"))
+        + "".join(f"{h:>11}" for h in ("micro-P", "micro-R", "micro-F1", "macro-F1", "wtd-F1"))
         + f"{reference + '/moment':>16}{compared + '/moment':>16}"
     )
     lines = [header, f"  {'-' * (len(header) - 2)}"]
@@ -636,6 +705,8 @@ def _metrics_table(groups: dict, reference: str, compared: str) -> list[str]:
         lines.append(
             f"  {name:<22}{m['n']:>6}{_fmt(m['jaccard'], 9)}"
             + "".join(_fmt(m[f"micro_{k}"], 11) for k in _PRF)
+            + _fmt(m["macro_f1"], 11)
+            + _fmt(m["weighted_f1"], 11)
             + f"{_fmt(m['mean_reference_labels'], 16)}"
             f"{_fmt(m['mean_compared_labels'], 16)}"
         )
@@ -643,25 +714,30 @@ def _metrics_table(groups: dict, reference: str, compared: str) -> list[str]:
     return lines
 
 
-def _confusion_table(
-    matrix: dict, vocabulary: list[str], reference: str, compared: str
-) -> list[str]:
-    """Rows ``reference``, columns ``compared``, numbered by the legend."""
-    used = set(matrix) | {c for row in matrix.values() for c in row}
-    labels = [label for label in vocabulary if label in used]
-    labels += sorted(used - set(labels) - {NONE})
-    labels.append(NONE)
-    width = max(4, len(str(len(labels))) + 2)
-    lines = [
-        f"  rows: {reference}; columns: {compared}; '.' = 0",
-        f"  {'':<30}" + "".join(f"{i:>{width}}" for i in range(1, len(labels) + 1)),
-    ]
-    for i, row in enumerate(labels, 1):
-        cells = matrix.get(row) or {}
-        lines.append(
-            f"  {f'{i:>2} {row}':<30}"
-            + "".join(f"{cells.get(c, 0) or '.':>{width}}" for c in labels)
-        )
+def _per_label_table(groups: dict, vocabulary: list[str], reference: str) -> list[str]:
+    """Precision, recall and F1 per label, one section per family group.
+
+    ``n`` is the label's count on the ``reference`` side (tp + fn). Labels are
+    in the prompt's order; any others follow alphabetically.
+    """
+    lines: list[str] = []
+    for name, m in groups.items():
+        if "family" not in m or not m["per_label"]:
+            continue
+        per_label = m["per_label"]
+        labels = [label for label in vocabulary if label in per_label]
+        labels += sorted(set(per_label) - set(labels))
+        lines += [
+            "",
+            f"  {name} per label",
+            f"  {'':<26}{reference:>6}{'P':>8}{'R':>8}{'F1':>8}",
+        ]
+        for label in labels:
+            c = per_label[label]
+            lines.append(
+                f"  {label:<26}{c.get('tp', 0) + c.get('fn', 0):>6}"
+                + "".join(_fmt(c[k], 8) for k in _PRF)
+            )
     return lines
 
 
@@ -676,17 +752,24 @@ def _block(
     vocabulary: list[str],
     reference: str,
     compared: str,
+    notes: list[str] | None = None,
 ) -> list[str]:
     lines = ["", title, ""]
     lines += _metrics_table(groups, reference, compared)
     if dropped:
         lines.append(f"  not compared:  {_dropped_line(dropped)}")
-    for name, m in groups.items():
-        if "confusion" not in m or not m["confusion"]:
-            continue
-        lines += ["", f"  {m['family']} confusion matrix -- {name} moments"]
-        lines += _confusion_table(m["confusion"], vocabulary, reference, compared)
+    lines += notes or []
+    lines += _per_label_table(groups, vocabulary, reference)
     return lines
+
+
+def _off_family_lines(counts: dict) -> list[str]:
+    if not counts:
+        return []
+    return [
+        f"  labels from a family not compared, left out ({sum(counts.values())}):  "
+        + ",  ".join(f"{k} {n}" for k, n in counts.items())
+    ]
 
 
 def report_model(result: dict, vocabulary: list[str]) -> str:
@@ -702,6 +785,7 @@ def report_model(result: dict, vocabulary: list[str]) -> str:
         vocabulary,
         "gold",
         "model",
+        notes=_off_family_lines(result["off_family_labels"]),
     )
     if result["unknown_labels"]:
         lines.append(
@@ -714,6 +798,7 @@ def report_model(result: dict, vocabulary: list[str]) -> str:
     lines += _metrics_table(short["groups"], "gold", "model")
     if short["dropped"]:
         lines.append(f"  not compared:  {_dropped_line(Counter(short['dropped']))}")
+    lines += _off_family_lines(short["off_family_labels"])
     lines.append(
         f"  {short['moments']} of {short['of_moments']} moment(s); tutor turns "
         "in the annotated moment, consecutive tutor rows counted as one"
@@ -723,6 +808,7 @@ def report_model(result: dict, vocabulary: list[str]) -> str:
             f"  {short['unknown']} moment(s) have no tutor-turn count (not in "
             "the ground truth or transcripts) and are left out of this block"
         )
+    lines += _per_label_table(short["groups"], vocabulary, "gold")
     lines.append("")
     return "\n".join(lines)
 
@@ -770,6 +856,9 @@ def evaluate_predictions(
             "unknown": short_unknown,
             "groups": grouped_metrics(short_pairs, "gold", "pred", categories),
             "dropped": dict(short_dropped),
+            "off_family_labels": dict(
+                off_family_labels(short_pairs, "pred", categories).most_common()
+            ),
         },
         "groups": grouped_metrics(pairs, "gold", "pred", categories),
         "dropped": dict(dropped),
@@ -856,9 +945,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--splits", nargs="+", default=list(DEFAULT_SPLITS))
     parser.add_argument(
         "--allow-build-mismatch",
-        action="store_true",
+        action=argparse.BooleanOptionalAction,
+        default=True,
         help="Score predictions made from a release build other than the gold "
-        "annotations', or naming none (refused by default)",
+        "annotations', or naming none, with a warning; "
+        "--no-allow-build-mismatch refuses them",
     )
     parser.add_argument(
         "--transcripts",
@@ -945,10 +1036,10 @@ def main(argv: list[str] | None = None) -> int:
                             path,
                             ", ".join(map(str, others)),
                             release["build_id"],
-                            "scoring anyway (--allow-build-mismatch)"
+                            "scoring anyway"
                             if args.allow_build_mismatch
-                            else "not scored (re-run taxonomy, or pass "
-                            "--allow-build-mismatch)",
+                            else "not scored (re-run taxonomy, or drop "
+                            "--no-allow-build-mismatch)",
                         )
                         if not args.allow_build_mismatch:
                             refused += 1

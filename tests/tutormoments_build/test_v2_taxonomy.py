@@ -51,9 +51,9 @@ def test_unknown_prompt_version_names_the_available_ones():
 
 def test_categories_are_read_from_the_prompt_with_their_family(template):
     categories = T.parse_categories(template)
-    assert categories["hint"] == "scaffolding"
+    assert categories["answer_or_correction"] == "scaffolding"
     assert categories["justify_explain"] == "rigor"
-    assert categories["give_answer"] == "scaffolding"
+    assert categories["guided_solving"] == "scaffolding"
     assert categories["find_fix_errors"] == "rigor"
 
 
