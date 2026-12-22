@@ -250,10 +250,10 @@ def build_parser() -> argparse.ArgumentParser:
         default=["plain"],
         choices=replay_prompts.TUTOR_MODES,
     )
-    parser.add_argument("--turns", type=int, default=1, metavar="N")
+    parser.add_argument("--turns", type=int, default=replays.DEFAULT_TURNS, metavar="N")
     parser.add_argument(
         "--student-prompt",
-        default="oracle",
+        default=replays.DEFAULT_STUDENT_PROMPT,
         choices=replay_prompts.STUDENT_MODES,
         help="The simulated student (see replays --student-prompt)",
     )

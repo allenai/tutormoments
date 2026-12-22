@@ -40,15 +40,14 @@ def test_plan_names_the_consistent_students_own_files():
     assert run.taxonomy.startswith(run.replays[: -len(".jsonl")] + "__scorer-")
 
 
-def test_pipeline_passes_the_student_prompt_to_replays():
-    args = replay_pipeline.build_parser().parse_args(
-        ["--tutor", "x", "--student-prompt", "consistent"]
-    )
-    assert args.student_prompt == "consistent"
-    assert (
-        replay_pipeline.build_parser().parse_args(["--tutor", "x"]).student_prompt
-        == "oracle"
-    )
+def test_pipeline_and_replays_share_their_defaults():
+    for module in (replay_pipeline, replays):
+        args = module.build_parser().parse_args(["--tutor", "x"])
+        assert (args.turns, args.student_prompt) == (3, "consistent")
+        args = module.build_parser().parse_args(
+            ["--tutor", "x", "--student-prompt", "oracle"]
+        )
+        assert args.student_prompt == "oracle"
 
 
 def test_plan_covers_every_arm_and_prompt():

@@ -61,7 +61,7 @@ Prints the scores. Add `--json FILE` to also write them as JSON.
 
 #### 1. Student personas
 
-Generated once per moment from the pre-cut dialogue and frozen in `outputs/v2_replays/student_traits.jsonl`, beside the replays. Only needed when the student speaks (`--turns` above 1). Resumable. 
+Generated once per moment from the pre-cut dialogue and frozen in `outputs/v2_replays/student_traits.jsonl`, beside the replays. Only needed for `--student-prompt oracle` with `--turns` above 1. Resumable. 
 
 ```
 python -m tutormoments_build.v2.replays.traits --dry-run
@@ -71,11 +71,11 @@ python -m tutormoments_build.v2.replays.traits
 
 #### 2. Replays
 
-`--turns N` is the number of generated tutor turns. A replay always starts and ends on a tutor turn.
+`--turns N` is the number of generated tutor turns (default 3). A replay always starts and ends on a tutor turn.
 
 - **The tutor sees** the whole transcript up to and including the cut row (no cut marker).
-- **The student also sees** the real post-cut turns through the moment's end, as a reference to imitate (the default `--student-prompt oracle`).
-- **Or, with `--student-prompt consistent`** (chat versions), the student sees no reference. It is told a statement of the moment's situation type and, if the student prompt version has a `{descriptions}` slot (2 and 3 do, 4 doesn't), the teachers' student-state facets (`--student-state`, the same ones the over-scaffolding scorer gets). A moment whose facet list is empty gets only the situation statement. It is not given the student context below.
+- **The student, by default** (`--student-prompt consistent`, chat versions only), sees the same transcript and no reference. It is told a statement of the moment's situation type and, if the student prompt version has a `{descriptions}` slot (2 and 3 do, 4 doesn't), the teachers' student-state facets (`--student-state`, the same ones the over-scaffolding scorer gets). A moment whose facet list is empty gets only the situation statement. It is not given the student context below.
+- **Or, with `--student-prompt oracle`**, the student also sees the real post-cut turns through the moment's end, as a reference to imitate, and plays a generated persona (step 1).
 - **Or, with `--student-prompt finetuned`**, the student is `tutormoments-sim/qwen3-8b-next-turn-v2`, a Qwen3-8B fine-tuned to continue a transcript as the student, served on a Hugging Face Inference Endpoint (vLLM). It gets the conversation as plain `Tutor:` / `Student:` / `Note:` turns (the most recent ~5,000 words) in one raw completions request, with no persona, reference, facets or context. Decoding and resample rules are the model card's (`finetuned_student.yaml`). Set `FINETUNED_STUDENT_ENDPOINT` to the endpoint's base URL (ending in `/v1/`); the Hugging Face token comes from `hf auth login` or `HF_TOKEN`.
 - **Both see the student context** (the tutor only, for the consistent student). Provider C: the session's year(s) and each learning objective with its slides' text underneath, in slide order (the `problem_text` of each of the session's `problems` in the release's `transcripts/tutoring_provider_c.jsonl`, `--slides`). Provider A: empty, since there's no such information.
 - **Prompts:** `tutormoments_build/prompts/v2/{tutor,student}/<version>/`. Tutor prompts: `plain`, `scaffolding_rigor`, `learnlm`.

@@ -42,6 +42,8 @@ from tutormoments_build.v2.scorer import classify_excerpts
 logger = logging.getLogger("tutormoments_build.v2.replays.replays")
 
 DEFAULT_OUT_DIR = "outputs/v2_replays"
+DEFAULT_TURNS = 3
+DEFAULT_STUDENT_PROMPT = replay_prompts.CONSISTENT
 # Provider A has no session information, so its context is empty.
 NO_CONTEXT = ""
 EMPTY_TURN = "..."
@@ -558,7 +560,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--student-prompt",
-        default="oracle",
+        default=DEFAULT_STUDENT_PROMPT,
         choices=replay_prompts.STUDENT_MODES,
         help="oracle: imitate the real student from the post-cut reference and a "
         "persona. consistent (chat versions): play the student the teachers "
@@ -581,7 +583,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--turns",
         type=int,
-        default=1,
+        default=DEFAULT_TURNS,
         metavar="N",
         help="Generated tutor turns (a student reply between each)",
     )

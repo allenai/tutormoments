@@ -375,7 +375,9 @@ def test_dry_run_makes_no_call(monkeypatch, capsys):
     assert R.main(["--tutor", "gemini-4-argon", "--dry-run"]) == 0
     out = capsys.readouterr().out
     assert "to replay: 1" in out
-    assert "gemini-4-argon/plain_v2/n1/" in out
+    newest = RP.load_student_prompts().version
+    assert "gemini-4-argon/plain_v2/n3/" in out
+    assert f"student-gemini-4-argon_consistent_sp{newest}.jsonl" in out
 
 
 def test_missing_personas_stop_a_multi_turn_run(monkeypatch, tmp_path, capsys):
@@ -386,6 +388,8 @@ def test_missing_personas_stop_a_multi_turn_run(monkeypatch, tmp_path, capsys):
             "gemini-4-argon",
             "--turns",
             "2",
+            "--student-prompt",
+            "oracle",
             "--dry-run",
             "--traits",
             str(tmp_path / "none.jsonl"),
@@ -454,6 +458,7 @@ def _two_turn_run(monkeypatch, tmp_path, traits_path, *extra):
     argv = [
         "--tutor", "gemini-4-argon",
         "--turns", "2",
+        "--student-prompt", "oracle",
         "--traits", traits_path,
         "--out-dir", str(tmp_path / "out"),
         *extra,
