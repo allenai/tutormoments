@@ -841,8 +841,47 @@ def _consistent_run(monkeypatch, tmp_path, state_path, moment=None, *extra):
     return R.main(argv), seen
 
 
+# Version 3's prompt has a {descriptions} slot; version 4's doesn't.
+WITH_FACETS = ("--student-prompt-version", "3")
+WITHOUT_FACETS = ("--student-prompt-version", "4")
+
+
+def test_a_consistent_run_without_the_slot_needs_no_facets(monkeypatch, tmp_path):
+    no_file = str(tmp_path / "no_state.jsonl")
+    code, seen = _consistent_run(monkeypatch, tmp_path, no_file, None, *WITHOUT_FACETS)
+    assert code == 0
+    assert seen["facets"] is None
+    [path] = (tmp_path / "out").rglob("*.jsonl")
+    [record] = [json.loads(line) for line in path.read_text().splitlines()]
+    assert record["settings"]["student"]["prompt"] == "consistent"
+    assert record["student_state"] is None
+
+
+def test_a_consistent_replay_without_the_slot_runs_with_no_facets():
+    prompts = RP.load_student_prompts("4")
+    student = ScriptedClient("s1")
+    R.replay(
+        _chat_moment(),
+        turns=2,
+        tutor_client=ScriptedClient("t1", "t2"),
+        tutor_thinking={},
+        tutor_mode="plain",
+        tutor_prompts=CHAT_TUTOR,
+        student_client=student,
+        student_thinking={},
+        student_prompts=prompts,
+        persona=None,
+        student_mode="consistent",
+    )
+    system = student.calls[0]["system"]
+    assert prompts.texts["scaffold_only"] in system
+    assert "{descriptions}" not in system
+
+
 def test_a_consistent_run_passes_facets_and_records_them(monkeypatch, tmp_path):
-    code, seen = _consistent_run(monkeypatch, tmp_path, _states(tmp_path))
+    code, seen = _consistent_run(
+        monkeypatch, tmp_path, _states(tmp_path), None, *WITH_FACETS
+    )
     assert code == 0
     assert seen["student_mode"] == "consistent"
     assert seen["facets"] == ["Student is unsure."]
@@ -859,7 +898,9 @@ def test_a_consistent_run_passes_facets_and_records_them(monkeypatch, tmp_path):
 def test_missing_facets_stop_a_consistent_run(monkeypatch, tmp_path, capsys):
     path = tmp_path / "state.jsonl"
     path.write_text(json.dumps({"moment_id": "other", "facets": []}) + "\n")
-    code, _ = _consistent_run(monkeypatch, tmp_path, str(path), None, "--dry-run")
+    code, _ = _consistent_run(
+        monkeypatch, tmp_path, str(path), None, *WITH_FACETS, "--dry-run"
+    )
     assert code == 1
     assert "no student-state facets" in capsys.readouterr().err
 

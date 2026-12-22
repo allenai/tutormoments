@@ -1,7 +1,10 @@
 """Tests for loading the replay prompt versions and filling their placeholders."""
 
+from pathlib import Path
+
 import pytest
 
+import tutormoments_build
 from tutormoments_build.v2.replays import replay_prompts as RP
 
 CONTEXT = (
@@ -34,9 +37,17 @@ def test_no_placeholder_survives_rendering(tutor, student):
         assert "{shared_generation_instructions}" not in text
 
 
-def test_the_newest_version_is_the_default():
-    assert RP.load_tutor_prompts().version == "2"
-    assert RP.load_student_prompts().version == "3"
+@pytest.mark.parametrize(
+    "load, root",
+    [
+        (RP.load_tutor_prompts, RP.TUTOR_PROMPT_ROOT),
+        (RP.load_student_prompts, RP.STUDENT_PROMPT_ROOT),
+    ],
+)
+def test_the_highest_version_number_is_the_default(load, root):
+    folders = (Path(tutormoments_build.__file__).parent / root).iterdir()
+    versions = [int(folder.name) for folder in folders if folder.name.isdigit()]
+    assert load().version == str(max(versions))
 
 
 def test_v1s_oracle_tutor_is_not_offered(tutor):

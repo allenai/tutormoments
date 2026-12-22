@@ -5,10 +5,14 @@ import pytest
 from tutormoments_build.v2.replays import (
     classify_replays,
     replay_pipeline,
+    replay_prompts,
     replays,
     scoring,
     taxonomy_replays,
 )
+
+TUTOR_VERSION = replay_prompts.load_tutor_prompts().version
+STUDENT_VERSION = replay_prompts.load_student_prompts().version
 
 
 def write(path, moment_ids):
@@ -19,7 +23,8 @@ def write(path, moment_ids):
 def test_plan_paths_follow_each_scripts_naming():
     (run,) = replay_pipeline.plan(["gemini-4-argon"], ["plain"], 3)
     assert run.replays == (
-        "outputs/v2_replays/gemini-4-argon/plain_v2/n3/student-gemini-4-argon_sp3.jsonl"
+        f"outputs/v2_replays/gemini-4-argon/plain_v{TUTOR_VERSION}/n3/"
+        f"student-gemini-4-argon_sp{STUDENT_VERSION}.jsonl"
     )
     assert run.classification.startswith(run.replays[: -len(".jsonl")] + "__scorer-")
     assert run.taxonomy.startswith(run.classification[: -len(".jsonl")] + "__taxonomy-")
@@ -29,7 +34,9 @@ def test_plan_names_the_consistent_students_own_files():
     (run,) = replay_pipeline.plan(
         ["gemini-4-argon"], ["plain"], 3, student_prompt="consistent"
     )
-    assert run.replays.endswith("/student-gemini-4-argon_consistent_sp3.jsonl")
+    assert run.replays.endswith(
+        f"/student-gemini-4-argon_consistent_sp{STUDENT_VERSION}.jsonl"
+    )
     assert run.taxonomy.startswith(run.replays[: -len(".jsonl")] + "__scorer-")
 
 

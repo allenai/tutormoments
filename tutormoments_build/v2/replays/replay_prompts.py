@@ -1,13 +1,15 @@
 """Loads and fills the tutor and student prompts used in replays.
 
-Prompts live in `prompts/v2/tutor/<version>/` and `prompts/v2/student/<version>/`.
-The newest version is the default. All of a version's files are read when it
-loads, so a missing file fails before any API call. See README.md, "Replays".
+Prompts live in `prompts/v2/tutor/<version>/` and `prompts/v2/student/<version>/`, and
+the newest version is the default. All of a version's files are read up front, so a
+missing one fails before any API call. See README.md, "Replays".
 
-The version also sets the format. Version 1 is flat: one prompt with the
-transcript as `Turn N. ROLE:` lines and a "respond as" instruction. Version 2
-and later are chat: a system prompt, with the conversation sent as
-user/assistant turns (see `chat_render`).
+The version also sets the format:
+
+- Version 1 is flat: one prompt holding the transcript as `Turn N. ROLE:` lines and a
+  "respond as" instruction.
+- Version 2 and later are chat: a system prompt, with the conversation sent as
+  user/assistant turns (see `chat_render`).
 """
 
 import re
@@ -27,12 +29,16 @@ TUTOR_MODES = ("plain", "scaffolding_rigor", "learnlm")
 
 # oracle imitates the real student from the post-cut reference and a persona.
 # consistent (chat versions only) plays the student the teachers described at
-# the cut: their student-state facets plus a statement of the moment's situation.
+# the cut: a statement of the moment's situation, plus their student-state facets
+# if the version's prompt has a {descriptions} slot (`uses_facets`).
 # finetuned is a model trained to continue the transcript as the student
 # (`finetuned_student`); it takes none of these prompt files.
 STUDENT_MODES = ("oracle", "consistent", "finetuned")
 CONSISTENT = "consistent"
 FINETUNED = "finetuned"
+
+# The consistent prompt's slot for the student-state facets.
+DESCRIPTIONS = "{descriptions}"
 
 # situation_type -> the consistent prompt's {situation_statement} file.
 SITUATION_FILES = {
@@ -129,10 +135,10 @@ def load_student_prompts(version: str | None = None) -> RolePrompts:
 
 
 def fill_context(text: str, placeholder: str, context: str) -> str:
-    """Put the student context where `placeholder` is.
+    """Replace `placeholder` with the student context.
 
-    If the context is empty and the placeholder has a line to itself, that line and
-    one blank line after it are removed, so no gap is left.
+    If the context is empty and the placeholder has a line to itself, that line and one
+    blank line after it are removed too.
     """
     if context:
         return text.replace(placeholder, context)
@@ -154,12 +160,11 @@ def student_system_prompt(
     reference_transcript: str | None,
     persona: str,
 ) -> str:
-    """The student's system prompt, with context, persona and reference filled in.
+    """The oracle student's system prompt, with its slots filled in.
 
-    With no reference transcript (the real conversation ends at the cut), the
-    version's `empty_reference.md` text is used. The caller renders the
-    reference in the version's format: `Turn N. ROLE:` rows for flat, and
-    `chat_render.reference_text` for chat.
+    The caller renders `reference_transcript` in the version's format: `Turn N. ROLE:`
+    rows for flat, `chat_render.reference_text` for chat. If there is none (the real
+    conversation ends at the cut), `empty_reference.md` is used.
     """
     ref = reference_transcript or prompts.texts["empty_reference"]
     if prompts.format == CHAT:
@@ -177,19 +182,24 @@ def student_system_prompt(
     return out.replace("[[REFERENCE_TRANSCRIPT_HERE]]", ref)
 
 
+def uses_facets(prompts: RolePrompts) -> bool:
+    """Whether this version's consistent prompt has a `{descriptions}` slot."""
+    return DESCRIPTIONS in prompts.texts.get(CONSISTENT, "")
+
+
 def consistent_system_prompt(
     prompts: RolePrompts,
     *,
     student_context: str,
-    facets: list[str],
+    facets: list[str] | None,
     situation_type: str | None,
 ) -> str:
     """The consistent student's system prompt.
 
-    `{descriptions}` is the teachers' student-state facets as bullets, the same
-    facets the over-scaffolding scorer gets, one per line; with no facets it is
-    empty. `{situation_statement}` is the bulleted statement for the
-    moment's situation type. Raises if the type has no statement file.
+    `{situation_statement}` is filled with the statement for the moment's situation
+    type; raises if the type has none. `{descriptions}`, if the version has it
+    (`uses_facets`), is filled with `facets` as bullets: the teachers' student-state
+    facets, as the over-scaffolding scorer gets. Raises if they are needed but None.
     """
     if CONSISTENT not in prompts.texts:
         raise ValueError(
@@ -201,21 +211,24 @@ def consistent_system_prompt(
             f"situation type {situation_type!r} has no situation statement; "
             f"the consistent student covers {', '.join(SITUATION_FILES)}"
         )
-    descriptions = "".join(f"- {facet}\n" for facet in facets)
+    if facets is None and uses_facets(prompts):
+        raise ValueError(
+            f"student prompts v{prompts.version} need the student-state facets"
+        )
+    descriptions = "".join(f"- {facet}\n" for facet in facets or [])
     out = fill_context(prompts.texts[CONSISTENT], "{student_context}", student_context)
-    out = out.replace("{descriptions}", descriptions)
+    out = out.replace(DESCRIPTIONS, descriptions)
     return out.replace("{situation_statement}", prompts.texts[situation_type])
 
 
 def role_prompt(
     prompts: RolePrompts, system_prompt: str, transcript_prefix: str, extra: str
 ) -> tuple[str, str]:
-    """Split one call's prompt into (head, tail).
+    """Split one call's prompt into (head, tail). Flat versions only.
 
-    The head is the system prompt plus the transcript up to the cut. It is the same
-    on every call in a replay, so it is sent as the cacheable prefix. The tail is
-    the turns generated so far plus the "respond as" instruction. Flat
-    versions only: chat versions send turns instead (see `chat_render`).
+    The head is the system prompt plus the transcript up to the cut. It is the same on
+    every call in a replay, so it can be cached. The tail is the turns generated so far
+    plus the "respond as" instruction.
     """
     if prompts.format != FLAT:
         raise ValueError(

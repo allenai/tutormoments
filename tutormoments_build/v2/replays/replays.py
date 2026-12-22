@@ -1,14 +1,12 @@
 """Replays v2 moments: an LM tutor and a simulated student continue a real
 transcript from its cut point.
 
-Usage, what each side sees and the output paths are in README.md, "Replays".
-The loop follows v1's `tutormoments.conversation.run_conversation`.
+Usage, what each side sees and the output paths are in README.md, "Replays". The loop
+follows v1's `tutormoments.conversation.run_conversation`.
 
-The prompt version sets the format (`replay_prompts.prompt_format`). Flat
-(version 1) sends one prompt with the transcript as `Turn N. ROLE:` lines.
-Chat (version 2 and later) sends the role prompt as the system prompt and the
-conversation as user/assistant turns (`chat_render`), roles flipped for the
-student. The scorer and taxonomy read the flat excerpt either way.
+The prompt version sets how the models see the conversation: as one flat prompt or as
+chat turns (see `replay_prompts`). The scorer and taxonomy read the flat excerpt either
+way.
 """
 
 import argparse
@@ -66,8 +64,7 @@ def reference_transcript(
 ) -> str:
     """The real rows after the cut, through the moment's end ('' if none).
 
-    Chat format renders screen rows as `chat_render`'s XML elements, so the
-    student sees one convention for them.
+    Chat format renders screen rows as `chat_render`'s XML elements, to match the chat.
     """
     rows = moment.rows[moment.cut_index + 1 : moment.end_index + 1]
     if fmt == replay_prompts.CHAT:
@@ -115,12 +112,11 @@ def student_chat(
 
 
 def cache_through(stable: list[dict], messages: list[dict]) -> int | None:
-    """Index of the last prefix message that is the same on every call.
+    """Index of the last prefix message that is the same on every call, or None.
 
-    That is normally the prefix's last message. When the first generated turn
-    merges into it (the student view, when the prefix ends on the tutor or the
-    environment), its content changes, so the breakpoint goes one earlier.
-    None if no message qualifies.
+    Normally that is the prefix's last message. If the first generated turn merges into
+    that message, its content changes, so the index is one earlier. This happens in the
+    student view when the prefix ends on the tutor or the environment.
     """
     last = len(stable) - 1
     if messages[last] != stable[last]:
@@ -140,9 +136,8 @@ def _years(years: list[int]) -> str:
 def student_context(moment: replay_data.ReplayMoment) -> str:
     """The student context: provider C's year(s), then each objective with its slides.
 
-    Provider A has none, so it gets an empty string. Objectives and slides keep the
-    session's order. The transcripts don't say which slide was up when, so the
-    whole session's slides are given.
+    Empty for provider A, which has none. The transcripts don't say which slide was up
+    when, so the whole session's slides are given, in session order.
     """
     if not moment.problems:
         return NO_CONTEXT
@@ -226,14 +221,17 @@ def replay(
 ) -> dict:
     """Run one replay and return its generated rows, calls, usage and how it ended.
 
-    The tutor speaks first, then student and tutor alternate until there are
-    `turns` tutor turns. It stops early if the tutor sends `[END]` or
-    `[PROBLEM_CHANGE]`. An empty reply is recorded as "...", as in v1.
+    The tutor speaks first, then they alternate until there are `turns` tutor turns, or
+    the tutor sends `[END]` or `[PROBLEM_CHANGE]`. An empty reply is recorded as "...",
+    as in v1.
 
-    The oracle student needs `persona`; the consistent student needs `facets`
-    (the moment's student-state facets, possibly empty) instead. The finetuned
-    student needs neither: `student_client` is a `FinetunedStudent`, given the
-    transcript so far as plain turns.
+    What each student needs:
+
+    - oracle: `persona`.
+    - consistent: `facets`, the moment's student-state facets (may be empty), if the
+      prompt version uses them (`replay_prompts.uses_facets`).
+    - finetuned: neither. `student_client` is a `FinetunedStudent`, given the transcript
+      so far as plain turns.
     """
     if turns < 1:
         raise ValueError("a replay needs at least one tutor turn")
@@ -250,7 +248,7 @@ def replay(
     if student_mode == replay_prompts.FINETUNED:
         pass
     elif turns > 1 and student_mode == replay_prompts.CONSISTENT:
-        if facets is None:
+        if facets is None and replay_prompts.uses_facets(student_prompts):
             raise ValueError(f"moment {moment.moment_id} has no student-state facets")
         student_system = replay_prompts.consistent_system_prompt(
             student_prompts,
@@ -369,13 +367,12 @@ def replay_excerpt(
     width=excerpts.FULL,
     fmt: str = replay_prompts.FLAT,
 ) -> tuple[str, int]:
-    """The replay as an excerpt: lead-up, the CUT POINT marker, then the generated rows.
+    """The replay as an excerpt: lead-up, CUT POINT marker, then the generated rows.
 
-    The lead-up at `width` starts where the human excerpt at that width starts, so
-    both are scored on the same context. In a chat-format replay, XML screen
-    elements a model wrote become rows in the human transcripts' form
-    (`chat_render.flat_rows`), so the scorer sees the flat convention. Returns
-    (text, index of the first row).
+    Returns (text, index of the first row). The lead-up matches the human excerpt's at
+    the same `width`, so both are scored on the same context. In chat format, XML screen
+    elements the model wrote are converted to the human transcripts' form
+    (`chat_render.flat_rows`).
     """
     if fmt == replay_prompts.CHAT:
         rows = chat_render.flat_rows(rows)
@@ -448,7 +445,8 @@ def build_record(
         # The persona the student played (traits.persona_provenance); None at N=1.
         "persona": persona,
         # The consistent student's facets and their source file
-        # (student_state_provenance); None for the oracle student and at N=1.
+        # (student_state_provenance); None for the other students, prompt versions
+        # that don't use facets, and at N=1.
         "student_state": student_state,
         "generated_at": jsonl_runs.utc_now(),
     }
@@ -479,8 +477,8 @@ def settings_for(
 ) -> dict:
     """The settings that define a replay run, stored on every record.
 
-    `finetuned`: the finetuned student's settings (`finetuned_student.yaml`),
-    which replace the configured student's.
+    `finetuned`, if given, is the finetuned student's settings
+    (`finetuned_student.yaml`), which replace the configured student's.
     """
     student_block = {
         "model": student.model,
@@ -571,7 +569,8 @@ def build_parser() -> argparse.ArgumentParser:
         "--student-state",
         default=classify_excerpts.DEFAULT_STUDENT_STATE,
         metavar="FILE",
-        help="decompose_situation.py's facets, for --student-prompt consistent",
+        help="decompose_situation.py's facets, for --student-prompt consistent with "
+        "a student prompt version that has a {descriptions} slot",
     )
     parser.add_argument(
         "--student-prompt-version",
@@ -672,6 +671,7 @@ def main(argv: list[str] | None = None) -> int:
     finetuned = args.student_prompt == replay_prompts.FINETUNED
     finetuned_settings = finetuned_student.load_settings() if finetuned else None
     multi = args.turns > 1
+    with_facets = multi and consistent and replay_prompts.uses_facets(student_prompts)
     moments, dropped = replay_data.load_moments(
         args.ground_truth, args.transcripts, args.slides
     )
@@ -681,9 +681,7 @@ def main(argv: list[str] | None = None) -> int:
     oracle = args.student_prompt == "oracle"
     personas = traits.load_traits(args.traits) if multi and oracle else {}
     states = (
-        classify_excerpts.load_student_state(args.student_state)
-        if multi and consistent
-        else {}
+        classify_excerpts.load_student_state(args.student_state) if with_facets else {}
     )
 
     if args.show_prompt:
@@ -747,7 +745,7 @@ def main(argv: list[str] | None = None) -> int:
             todo = todo[: args.limit]
         if multi and consistent:
             missing = [m.moment_id for m in todo if m.moment_id not in states]
-            if missing:
+            if with_facets and missing:
                 print(
                     f"{len(missing)} moment(s) have no student-state facets in "
                     f"{args.student_state} (e.g. {missing[0]}); run `python -m "
@@ -867,9 +865,7 @@ def main(argv: list[str] | None = None) -> int:
                     else None
                 ),
                 student_mode=args.student_prompt,
-                facets=(
-                    states[moment.moment_id]["facets"] if multi and consistent else None
-                ),
+                facets=states[moment.moment_id]["facets"] if with_facets else None,
             )
             persona = (
                 traits.persona_provenance(personas[moment.moment_id])
@@ -878,7 +874,7 @@ def main(argv: list[str] | None = None) -> int:
             )
             state = (
                 student_state_provenance(states[moment.moment_id])
-                if multi and consistent
+                if with_facets
                 else None
             )
             return build_record(moment, result, settings, release, persona, state)
