@@ -10,7 +10,7 @@ How a provider's new transcripts are assigned (deterministic given seed + manife
 
 1. Collect the ids not yet in the manifest, sorted.
 2. Shuffle with ``random.Random(f"{seed}:{batch}:{provider}")``. (Batches 1-5
-   predate providers and used ``f"{seed}:{batch}"``; they are frozen.)
+   are frozen; their seed string is ``f"{seed}:{batch}"``, with no provider.)
 3. Order heaviest-first, with the shuffle breaking ties, and give each id to the split
    furthest below its target share. This keeps the ratio on target across batches,
    which a coin flip per transcript would not.

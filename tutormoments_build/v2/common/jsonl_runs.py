@@ -51,7 +51,7 @@ def pending(moments, path: str, overwrite: bool = False) -> list:
 def check_one_build(kept, path: str, release: dict | None) -> None:
     """Raise if ``kept`` holds records from a build other than ``release``'s.
 
-    Records that name no build (made before builds were recorded) are refused too.
+    Records that name no build are refused too.
     """
     build_id = (release or {}).get("build_id")
     others = release_data.build_mismatch(kept, build_id)

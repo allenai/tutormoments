@@ -145,7 +145,7 @@ def test_adjudicator_counts_as_one_vote_not_the_decider():
 
 
 def test_over_scaffolding_is_declared_only_never_inferred():
-    # Scaffolding present but not appropriate used to infer over-scaffolding.
+    # Scaffolding present but not appropriate doesn't imply over-scaffolding.
     labels, _ = G.resolve_labels(
         _votes(
             _annotation(scaffolding_present=True),

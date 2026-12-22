@@ -770,7 +770,7 @@ def test_xml_a_model_writes_is_flat_in_the_excerpt_but_kept_in_the_rows():
     assert "<screen_interaction" not in excerpt
     assert record["generated_rows"][1]["text"] == xml
 
-    # Flat-format records render exactly as before.
+    # Flat-format records keep the model's XML as written.
     flat = R.build_record(moment, result, {"format": "flat"}, RELEASE)
     assert xml in flat["excerpts"][excerpts.FULL_KEY]["excerpt"]
 

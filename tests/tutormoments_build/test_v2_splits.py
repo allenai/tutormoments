@@ -276,7 +276,7 @@ def test_provider_split_ignores_other_providers_new_transcripts():
 
 
 def test_assignments_without_a_source_count_toward_their_annotations_provider():
-    # Batches written before providers existed record no source; they must
+    # Batches 1-5 record no source; they must
     # still count toward their provider's running totals, read off the
     # annotations, or that provider's next batch would ignore them.
     manifest = _empty_manifest()

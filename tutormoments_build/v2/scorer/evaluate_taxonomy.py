@@ -135,10 +135,10 @@ GOLD_GROUPS = {
         "state_correction": "state_correction",
     },
 }
-# Version 8 keeps version 7's groups; only the label definitions changed.
+# Version 8 has the same groups as version 7.
 GOLD_GROUPS["8"] = GOLD_GROUPS["7"]
-# Version 9 has three scaffolding groups: version 7's cue strategies fold into
-# guided_solving, and give_answer and state_correction become telling.
+# Version 9 has three scaffolding groups. It differs from version 7 in putting the
+# cue strategies in guided_solving, and give_answer and state_correction in telling.
 GOLD_GROUPS["9"] = {
     **GOLD_GROUPS["7"],
     "hint": "guided_solving",
@@ -148,14 +148,15 @@ GOLD_GROUPS["9"] = {
     "give_answer": "telling",
     "state_correction": "telling",
 }
-# Version 10 keeps version 9's groups, with telling renamed answer_or_correction.
+# Version 10 has the same groups as version 9, but calls telling
+# answer_or_correction.
 GOLD_GROUPS["10"] = {
     **GOLD_GROUPS["9"],
     "give_answer": "answer_or_correction",
     "state_correction": "answer_or_correction",
 }
-# Version 11 keeps version 10's groups and folds the rigor label define_term
-# into justify_explain.
+# Version 11 has the same groups as version 10, and counts the rigor label
+# define_term as justify_explain.
 GOLD_GROUPS["11"] = {**GOLD_GROUPS["10"], "define_term": "justify_explain"}
 
 # (gold list key, free-text key, family) in an adjudicator's final.action.

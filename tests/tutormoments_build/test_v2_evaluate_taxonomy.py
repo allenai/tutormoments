@@ -263,7 +263,7 @@ def test_version_11_folds_define_term_into_justify_explain():
         "guided_solving",
     }
     assert found["by_family"]["rigor"] == {"justify_explain"}
-    # Earlier versions still score define_term on its own.
+    # Version 10 scores define_term on its own.
     assert E.gold_label("define_term", E.gold_aliases("10")) == "define_term"
 
 

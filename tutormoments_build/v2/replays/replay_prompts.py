@@ -24,7 +24,7 @@ from tutormoments_build.v2.scorer.classify_excerpts import (
 TUTOR_PROMPT_ROOT = "prompts/v2/tutor"
 STUDENT_PROMPT_ROOT = "prompts/v2/student"
 
-# v1 also had an oracle tutor; it isn't offered here.
+# Tutor prompts, one file per mode. v1's oracle tutor isn't offered here.
 TUTOR_MODES = ("plain", "scaffolding_rigor", "learnlm")
 
 # oracle imitates the real student from the post-cut reference and a persona.

@@ -518,7 +518,7 @@ def settings_for(
 def replay_path(out_dir: str, settings: dict) -> str:
     """Where a run's replays are written (see README.md, "Replays")."""
     tutor, student = settings["tutor"], settings["student"]
-    # The oracle student keeps the name it had before other student prompts.
+    # The oracle student's files carry no mode tag.
     mode = student.get("prompt", "oracle")
     tag = "" if mode == "oracle" else f"_{mode}"
     return os.path.join(

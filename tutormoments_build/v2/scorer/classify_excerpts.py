@@ -10,8 +10,8 @@ Their answers are compared with the gold ``scaffolding_present``, ``rigor_presen
 and ``over_scaffolding_present`` labels.
 
 **Gold inputs.** The over-scaffolding prompt is sent only where gold marks
-``scaffolding_present``, and some of its slots are filled from gold. From prompt v8 it
-also gets ``{descriptions}``: the student-state facets ``decompose_situation.py``
+``scaffolding_present``, and some of its slots are filled from gold. One of
+them, ``{descriptions}``, holds the student-state facets ``decompose_situation.py``
 extracted from the adjudicators' accounts (``data/ground_truth/student_state.jsonl``).
 
 **Options.**
@@ -111,13 +111,13 @@ PASSES = tuple(PROMPT_FILES)
 EXCERPT_WIDTH = excerpts.width_key(20)
 
 # Gold-filled slots in the over-scaffolding prompt. These are oracle inputs, so
-# scores using them are an upper bound, not comparable with earlier versions.
-#   v5+  {is_isnt}: the teachers' situation judgement.
-#        {action}: what the tutor did after the cut.
-#   v7+  {is_appropriate_for} replaces {is_isnt}, naming what the moment calls
-#        for rather than only whether it calls for rigor.
-#   v8+  {descriptions}: student-state facets decompose_situation.py extracted
-#        from the adjudicators' accounts.
+# scores using them are an upper bound, not comparable with versions without them.
+# Each version uses the slots its template contains:
+#   {is_isnt}             whether the teachers judged that the moment calls for rigor
+#   {is_appropriate_for}  what they judged it calls for: rigor, scaffolding or both
+#   {action}              what the tutor did after the cut
+#   {descriptions}        student-state facets decompose_situation.py extracted from
+#                         the adjudicators' accounts
 DESCRIPTIONS_SLOT = "descriptions"
 GOLD_SLOTS = ("is_isnt", "is_appropriate_for", "action", DESCRIPTIONS_SLOT)
 
@@ -454,8 +454,8 @@ def attach_descriptions(
 def fill(template: str, excerpt: str, slots: dict[str, str] | None = None) -> str:
     """Substitute ``{excerpt}`` and any gold ``slots`` into a v2 prompt template.
 
-    Raises if any placeholder is left unfilled, so a slot renamed in a new prompt
-    version can't reach the model as literal text. Substitution is a single pass, so
+    Raises if any placeholder is left unfilled, so a misnamed slot
+    can't reach the model as literal text. Substitution is a single pass, so
     braces in a transcript are never read as slots. ``str.format`` won't work here
     because the templates contain literal JSON.
     """
@@ -579,7 +579,7 @@ def has_post_cut_content(record: dict) -> bool:
     Screen activity counts as content, since it can be a teaching move ("Tutor writes
     3x7 on the board").
 
-    Excerpt files built before ``post_cut_rows`` existed can't be checked; their moments
+    Excerpt files with no ``post_cut_rows`` field can't be checked; their moments
     are classified, and the caller warns.
     """
     return record.get("post_cut_rows", 1) > 0
