@@ -1,29 +1,27 @@
 """Render transcript excerpts for the v2 ground-truth moments.
 
-This script combines the release build's ``benchmark/{dev,test}.jsonl`` with
-one transcripts file per provider, ``transcripts/<provider>.jsonl``, from the
-build ``release.json`` pins (see ``release_data``). Each moment is read from the
-file named after its ``source``. The output is used to format transcript
-excerpts for action classification. Every excerpt record carries a ``release``
-block naming the build and the sha256 of each input read.
+Joins the release build's ``benchmark/{dev,test}.jsonl`` with its
+``transcripts/<provider>.jsonl`` files (see ``release_data``) and writes the
+excerpts the classification prompts read. A moment's ``source`` names its
+transcripts file. Each record's ``release`` block names the build and the sha256 of
+every input read.
 
-Providers differ in what their transcripts carry: tutoring_provider_a's list
-enrichments (screen activity, pauses) beside the dialogue, and
-tutoring_provider_c's have none. ``TranscriptIndex`` interleaves whatever is
-there into one row list, so a provider C excerpt is dialogue alone.
+A transcript is a list of rows: dialogue, plus enrichments (screen activity,
+pauses) where the provider has them. tutoring_provider_a does;
+tutoring_provider_c's transcripts are dialogue only.
 
-**Excerpts are cut on ``*_index``, resolved from ``*_turn``.**
-- ``start_turn``/``cut_turn``/``end_turn`` count dialogue only; they are what the
-  ground truth records.
-- ``start_index``/``cut_index``/``end_index`` are positions in the rendered row
-  list, including enrichments. They are resolved here with ``locate_span``, the
-  same placement the annotation viewer draws: the start opens on the first row
-  of its turn, the cut and the end close on the last row of theirs.
+Boundaries come in two forms:
 
-Each moment is rendered at every width in ``--context-turns``.
-``full`` is no window at all -- the transcript from its first row.
+- ``start_turn``/``cut_turn``/``end_turn``, from the ground truth, count dialogue
+  only.
+- ``start_index``/``cut_index``/``end_index`` are row positions, enrichments
+  included. Excerpts are cut on these. ``locate_span`` resolves them, as in the
+  annotation viewer: the start is the first row of its turn; the cut and end are
+  the last rows of theirs.
 
-The excerpt stops at the moment's last row.
+An excerpt runs from its lead-up through the moment's last row. Each moment is
+rendered once per ``--context-turns`` width: a number of turns before the cut, or
+``full`` for the transcript from its first row.
 
 Usage:
     python -m tutormoments_build.v2.common.excerpts --dry-run
@@ -89,11 +87,7 @@ TUTOR = "TUTOR"
 
 
 def width_key(width: int | None) -> str:
-    """The ``excerpts`` key one width is filed under.
-
-    JSON object keys are strings, so a turn count is stored as its digits and
-    ``FULL`` as ``"full"``. Consumers look a rendering up by this key.
-    """
+    """The key a width is stored under in ``excerpts``: its digits, or ``"full"``."""
     return FULL_KEY if width is FULL else str(width)
 
 
@@ -112,7 +106,7 @@ def sort_widths(keys) -> list[str]:
 def load_ground_truth(ground_truth_dir: str) -> dict[str, list[dict]]:
     """Return {split stem: [ground-truth record, ...]} in file order.
 
-    A missing split file is not an error -- a round may have produced only one.
+    A missing split file is skipped, since a round may have produced only one.
     """
     out: dict[str, list[dict]] = {}
     for stem in SPLIT_STEMS:
@@ -148,21 +142,13 @@ def context_start(
 ) -> int:
     """First row of the lead-up window before ``anchor_row``.
 
-    Reaches back to the first row of the ``context_turns``-th preceding dialogue
-    turn, which carries every enrichment interleaved with those turns along with
-    it. Enrichments sitting *before* that turn are left out, so the window opens
-    on something someone said rather than mid-way through a run of screen
-    activity. Runs out of transcript -> opens at row 0.
+    The window opens on the ``context_turns``-th dialogue row before the anchor, or on
+    row 0 if there are fewer. Enrichments after that row are included; those just before
+    it are not, so the window opens on speech.
 
-    ``context_turns`` of ``FULL`` is no window at all: row 0, the transcript's
-    first row, whatever ``max_context_rows`` says -- an unbounded lead-up is the
-    point of that width, so a cap would quietly turn it back into a window.
-
-    ``max_context_rows`` clamps the result, for the dense-screen-activity case
-    where a few turns of lead-up span a great many rows.
-
-    ``render_excerpt`` anchors this on the *cut point*, not the moment start --
-    see there for why.
+    ``max_context_rows`` caps the window's length, for stretches of dense screen
+    activity. It is ignored when ``context_turns`` is ``FULL``, which always returns row
+    0.
     """
     if context_turns is FULL:
         return 0
@@ -184,11 +170,9 @@ def context_start(
 
 
 def _strip_role_tag(text: str, role: str) -> str:
-    """Drop the leading ``[TUTOR]`` / ``[STUDENT]`` tag a dialogue row repeats.
+    """Drop a leading ``[TUTOR]`` / ``[STUDENT]`` tag that repeats the row's role.
 
-    The role is already printed in the line's own prefix, so keeping the tag
-    would render it twice. Only the row's own role is stripped: a tag that
-    disagrees with the role column is left in place to stay visible.
+    A tag that disagrees with the role is kept, so the mismatch stays visible.
     """
     tag = f"[{role}]"
     if role and text.startswith(tag):
@@ -199,10 +183,8 @@ def _strip_role_tag(text: str, role: str) -> str:
 def format_row(row: dict) -> str:
     """One transcript row as a line of excerpt text.
 
-    Dialogue prints as ``Turn N. ROLE: text``, matching the convention the rest
-    of the project formats transcripts with. An enrichment prints its text bare:
-    it carries its own ``[SCREEN INTERACTION]``-style tag and has no turn number
-    of its own, and inventing one would disagree with every number around it.
+    Dialogue prints as ``Turn N. ROLE: text``. An enrichment prints its text alone: it
+    already has a tag such as ``[SCREEN INTERACTION]`` and has no turn number.
     """
     if row["turn_number"] is None:
         return row["text"]
@@ -219,31 +201,12 @@ def render_excerpt(
 ) -> tuple[str, int]:
     """Render one moment's excerpt. Returns (text, first row rendered).
 
-    ``boundaries`` supplies ``start_index``/``cut_index``/``end_index``, the row
-    positions the excerpt is cut on. The ``*_turn`` values are not read here:
-    the markers are bare, so what they mark is carried by where they sit in the
-    text rather than by any number printed in them.
+    ``boundaries`` supplies ``start_index``/``cut_index``/``end_index``. Only the cut
+    is marked in the text, because it is the only boundary the prompts refer to.
 
-    The cut point is the only thing marked, because it is the only landmark
-    either v2 prompt refers to. ``start_index`` and ``end_index`` still bound the
-    window and the range check, but neither boundary is announced: the prompts
-    ask only about what the tutor does *after* the cut, so where the annotated
-    moment opened is not a distinction they act on, and its close needs no marker
-    because nothing is rendered past it -- the excerpt simply ends there.
-
-    The window runs from the lead-up through ``end_index`` and stops there --
-    no trailing context, because for this benchmark the moment's last row is
-    where the transcript ends. At ``context_turns=FULL`` it opens on row 0 and
-    the rest of this paragraph does not apply. Otherwise its opening is measured
-    back from ``cut_index`` (see the module docstring) and from nothing else: ``context_turns`` turns
-    before the cut is the whole rule, whether that reaches back past
-    ``start_index`` or opens inside the moment. The teacher-drawn start is an
-    annotation boundary, not a unit of context -- holding the window open to it
-    would hand a long moment more lead-up than a short one at the same width,
-    which is exactly the confound the cut-anchored window exists to remove.
-    Elided lead-up is not announced either: the excerpt simply opens where the
-    window opens. The returned first-row index still records how much came
-    before, for the excerpt record.
+    The excerpt ends at ``end_index``. Its opening is measured back from the cut, not
+    from the moment's start, so every moment gets the same lead-up at a given width
+    however long it is. It can therefore open inside the moment. See ``context_start``.
     """
     start_row = boundaries["start_index"]
     end_row = boundaries["end_index"]
@@ -279,8 +242,8 @@ def source_of_transcripts(path: str) -> str:
 def resolve_boundaries(moment: dict, turn_rows: dict) -> dict:
     """The moment's ``*_turn`` values as ``*_index`` row positions.
 
-    ``turn_rows`` is ``TranscriptIndex.turn_rows``. Raises ``IndexError`` when an
-    edge resolves to no row -- the transcript has no dialogue on that side of it.
+    ``turn_rows`` is ``TranscriptIndex.turn_rows``. Raises ``IndexError`` if a boundary
+    has no dialogue on its side of the transcript to resolve to.
     """
     located = locate_span(turn_rows, moment)
     resolved = {
@@ -307,14 +270,10 @@ def build_record(
 ) -> dict:
     """Assemble one excerpt record from a ground-truth record and its rows.
 
-    The labels ride along so an excerpt file is usable on its own; everything
-    else about the moment is recoverable by joining on ``moment_id``.
-
     ``excerpts`` holds one rendering per width in ``context_widths``, keyed by
-    ``width_key`` (JSON object keys are strings, and round-tripping the file
-    must not turn the key into something else). Only the lead-up differs between
-    them, so everything width-independent -- boundaries, row counts, labels --
-    stays at the top level rather than being repeated per width.
+    ``width_key``. Only the lead-up differs between them, so everything else is stored
+    once at the top level. The labels are included so the file is usable on its own;
+    join on ``moment_id`` for the rest.
     """
     excerpts = {}
     for width in context_widths:
@@ -402,9 +361,11 @@ def _resolved_moments(
     indexes: dict[str, TranscriptIndex],
     dropped: Counter,
 ):
-    """Yield (split stem, moment with its ``*_index`` boundaries, transcript rows,
-    conversation id) for every moment that resolves; count the rest in
-    ``dropped`` by reason."""
+    """Yield (split stem, moment, transcript rows, conversation id) per moment.
+
+    Each moment has its ``*_index`` boundaries added. Moments that don't resolve are
+    skipped and counted by reason in ``dropped``.
+    """
     for stem, records in ground_truth.items():
         for moment in records:
             source = moment.get("source")
@@ -452,8 +413,8 @@ def build(
 ) -> tuple[dict[str, list[dict]], Counter]:
     """Return ({output stem: [excerpt record, ...]}, per-reason drop counts).
 
-    ``transcripts_paths`` holds one file per provider; a moment is looked up only
-    in the file named after its ``source``.
+    ``transcripts_paths`` holds one file per provider; each moment is looked up only in
+    its own provider's file.
     """
     release_data.require_local([ground_truth_dir, *transcripts_paths])
     ground_truth = load_ground_truth(ground_truth_dir)
@@ -485,11 +446,9 @@ def build(
 def count_tutor_turns(rows: list[dict], cut_index: int, end_index: int) -> int:
     """Tutor turns after the cut, through ``end_index``.
 
-    A turn is a run of consecutive dialogue rows from one role, so several
-    tutor rows in a row are one turn. Enrichment rows (screen activity, pauses)
-    neither start nor end a turn; any other dialogue row ends a tutor turn. The
-    count starts fresh after the cut: a tutor run that crosses the cut counts
-    its post-cut rows as turn 1, as a replay's first tutor reply is.
+    Consecutive tutor rows are one turn. Any other dialogue row ends the turn;
+    enrichment rows don't. Counting starts fresh at the cut, so if the tutor is
+    mid-turn there, the rows after it count as turn 1, like a replay's first reply.
     """
     turns, prev_role = 0, None
     for row in rows[cut_index + 1 : end_index + 1]:
@@ -504,11 +463,10 @@ def count_tutor_turns(rows: list[dict], cut_index: int, end_index: int) -> int:
 def tutor_turns_by_moment(
     ground_truth_dir: str, transcripts_paths: "tuple[str, ...] | list[str]"
 ) -> dict[str, int]:
-    """{moment_id: tutor turns after the cut} over the annotated moment.
+    """{moment_id: tutor turns between the cut and the annotated moment's end}.
 
-    Counted from the transcripts between the ground truth's cut and end, so it
-    describes the moment, not any one excerpt or replay made from it. A moment
-    that does not resolve is left out.
+    Counted from the transcripts, so it doesn't depend on any excerpt or replay.
+    Moments that don't resolve are left out.
     """
     release_data.require_local([ground_truth_dir, *transcripts_paths])
     ground_truth = load_ground_truth(ground_truth_dir)
@@ -540,12 +498,10 @@ def write_split(out_dir: str, stem: str, records: list[dict]) -> str:
 
 
 def _inside_moment_lines(out: dict[str, list[dict]], widths: list[str]) -> list[str]:
-    """How often each width opened inside the moment rather than before it.
+    """How often each width's excerpt opened inside the moment, not before it.
 
-    Worth surfacing per run: it is the share of moments where the prompt saw
-    less than the annotator drew, and it moves with the width, so a width that
-    lands inside nearly every moment is a signal the window is too narrow to
-    judge the question being asked.
+    In those moments the prompt sees less than the annotator marked. If that is nearly
+    all of them, the width is probably too narrow.
     """
     records = [r for records in out.values() for r in records]
     if not records:

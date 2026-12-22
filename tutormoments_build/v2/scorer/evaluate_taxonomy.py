@@ -1,11 +1,10 @@
 """Compare ``taxonomy.py``'s predicted action labels with the adjudicators' gold.
 
-Reports, per model / excerpt width / split, and alongside it how well the first
-and second pass annotators agree with each other on the same moments:
+Reports these per model, prompt version, excerpt width and split, and alongside them
+how well the first and second pass annotators agree on the same moments:
 
   jaccard    mean per-moment |A & B| / |A | B| (1.0 where both sets are empty)
-  micro      precision, recall and F1 over the pooled label decisions of
-             every moment
+  micro      precision, recall and F1 over all label decisions pooled
   macro      F1 averaged over labels, each weighted equally (the labels
              either side used)
   weighted   F1 averaged over labels, each weighted by its reference count
@@ -13,60 +12,40 @@ and second pass annotators agree with each other on the same moments:
   per label  precision, recall and F1 for each category
   confusion  a multi-label confusion matrix (``confusion``, in --json only)
 
-The metrics are reported over all compared moments, with both families' labels
-together, and then per family (``family_sets``): ``scaffolding_present`` over
-the moments where scaffolding is compared, with both sides cut to scaffolding
-strategies, and ``rigor_present`` likewise. A moment comparing both families is
-in both rows. The per-label scores and the confusion matrix (one per family)
-come from those same sets.
-For the model, the compared families are the ones the gold
-``scaffolding_present`` / ``rigor_present`` labels mark, the same ones the
-prompt was told.
+Metrics cover all compared moments, then each family (scaffolding, rigor) on its own,
+with both sides cut to that family's labels. A moment comparing both families is in
+both rows. Per-label scores and confusion matrices use the same per-family sets.
 
-**Short moments.** The model's predictions are also scored over only the moments
-with ``--short-tutor-turns`` (3 by default, a replay's length) or fewer tutor
-turns after the cut, as ``evaluate_scorer`` does. The count is
-``excerpts.count_tutor_turns`` over the annotated moment, read from the
-transcripts (``--transcripts``) between the ground truth's cut and end: a run of
-consecutive tutor rows is one turn, and screen activity is not counted. A moment
-with no count cannot be placed and is counted and left out of the block.
+**Which families are compared.** For the model, those the gold ``scaffolding_present``
+/ ``rigor_present`` labels mark, which is also what the prompt was told. The
+adjudicators' strategies in an unmarked family are ignored; this can happen because the
+labels are a majority over every annotator.
 
-Gold is read from the release build's ``annotations/<provider>.jsonl``
-(``DEFAULT_ANNOTATIONS_FILES``), using the adjudicators only. Each adjudicator's
-``final.action`` carries ``scaffolding_strategies`` and ``rigor_strategies``
-lists; a moment's gold set is the union over its adjudicators. The release
-already labels annotators, keeps only each one's last save per role and drops
-retracted moments. An adjudicator who threw the moment out or left the action
-section blank contributes nothing. A moment no adjudicator answered has no gold.
+**Gold.** Read from the release build's ``annotations/<provider>.jsonl``. A moment's
+gold set is the union of its adjudicators' ``scaffolding_strategies`` and
+``rigor_strategies``. Adjudicators who threw the moment out or left the action section
+blank contribute nothing; a moment none of them answered has no gold.
 
-Gold names are mapped onto the prompt's (``GOLD_ALIASES``): ``re_explain`` and
-``re_explain_procedure`` collapse into ``re_explain``,
-``different_representation`` is the prompt's ``diff_rep``, and gold
-``simpler_language`` is scored as ``re_explain``. Only gold is remapped, so a
-predicted ``simpler_language`` never matches. Free-text "other" strategies have
-no category and are carried alongside, not compared. A prompt whose scaffolding
-labels are groups of the annotators' strategies has its own gold map instead
-(``GOLD_GROUPS``, e.g. version 7 maps ``guiding_questions`` to ``guided_solving``),
-so each version directory's gold is mapped into that version's labels. The
-history of these mappings is in ``prompts/v2/classify_action/README.md``.
+**Label names.** Gold names are mapped to the prompt's (``GOLD_ALIASES``):
 
-A family's strategies count as gold only where the moment's gold label marks
-that family present (``FAMILY_LABELS``): scaffolding strategies when
-``scaffolding_present``, rigor strategies when ``rigor_present``. Those labels
-are a majority over every annotator, while the strategies come from the
-adjudicators alone, so the two can disagree; the labels are also what the
-prompt was told, so they decide which families are compared.
+  re_explain, re_explain_procedure    re_explain
+  simpler_language                    re_explain
+  different_representation            diff_rep
 
-Predicted sets keep only labels the prompt lists; any others are returned
-separately so they can be counted without counting against a category.
+Only gold is mapped, so a predicted ``simpler_language`` never matches. A prompt version
+whose labels group the annotators' strategies has its own map (``GOLD_GROUPS``, e.g.
+version 7 maps ``guiding_questions`` to ``guided_solving``). History is in
+``prompts/v2/classify_action/README.md``. Free-text "other" strategies are not compared,
+and predicted labels the prompt doesn't list are counted separately.
 
-**First vs second pass.** The selector (first pass) and the reannotator (second
-pass) fill in the same strategy lists. A family is compared on a moment only
-where both of them marked it present; families they disagree on, or both left
-absent, are left out, and a moment with no family left is not compared. The
-moments are the split's ground-truth moments (``--ground-truth-dir``), so the
-passes are read on the same population the model is. Free-text "other" is left
-out here too.
+**Short moments.** The model is also scored on only the moments with at most
+``--short-tutor-turns`` tutor turns after the cut (default 3, a replay's length),
+counted as in ``evaluate_scorer``. Moments with no count are left out and reported.
+
+**First vs second pass.** Compares the selector's strategies with the reannotator's,
+over the split's ground-truth moments (``--ground-truth-dir``). A family is compared
+only where both marked it present; a moment with no such family is left out. Uses the
+newest prompt's labels and gold map.
 
 Usage::
 
@@ -77,11 +56,8 @@ Usage::
     python -m tutormoments_build.v2.scorer.evaluate_taxonomy --prompt-version 1
     python -m tutormoments_build.v2.scorer.evaluate_taxonomy --short-tutor-turns 2
 
-Predictions are read from ``<pred-dir>/<model>/<prompt-version>/<width>/``, and
-each version directory is scored with that version's own label vocabulary. By
-default every version present is scored, side by side; ``--prompt-version``
-picks one. The first/second pass comparison uses the newest prompt's vocabulary
-and gold map.
+Predictions are read from ``<pred-dir>/<model>/<prompt-version>/<width>/``. By default
+every version present is scored, each with its own labels.
 """
 
 import argparse
@@ -220,8 +196,7 @@ ALL = "all"
 
 
 def gold_aliases(version: str | None) -> dict[str, str]:
-    """The gold map for one prompt version: its ``GOLD_GROUPS`` entry, else
-    ``GOLD_ALIASES``."""
+    """A prompt version's gold map: its ``GOLD_GROUPS`` entry, else ``GOLD_ALIASES``."""
     return GOLD_GROUPS.get(version, GOLD_ALIASES)
 
 
@@ -236,9 +211,9 @@ def annotation_actions(
 ) -> dict | None:
     """One annotator's action labels, or None if they answered nothing.
 
-    Any role: ``answered_payload`` reads an adjudicator's ``final``. Returns
-    ``{"actions": set, "by_family": {family: set}, "present": {family: bool},
-    "other": {family: text}}``, with names mapped through ``aliases``.
+    Works for any role. Returns ``{"actions": set, "by_family": {family: set},
+    "present": {family: bool}, "other": {family: text}}``, with names mapped through
+    ``aliases``.
     """
     payload = answered_payload(annotation)
     if payload is None:
@@ -300,8 +275,7 @@ def load_annotations(
 ) -> dict[str, list[dict]]:
     """Return {moment_id: annotations} from release annotation files.
 
-    Rows recording a transcript with no key moments carry no moment and are
-    skipped.
+    Rows for transcripts with no key moments are skipped.
     """
     release_data.require_local(annotations_paths)
     out: dict[str, list[dict]] = {}
@@ -341,11 +315,11 @@ def load_gold(
 
 
 def prediction_actions(record: dict) -> dict | None:
-    """One taxonomy.py record's predicted labels, or None if there are none to use.
+    """One taxonomy.py record's predicted labels, or None if it has none to use.
 
-    None covers a moment that was not asked and a response that did not parse;
-    ``record["skipped"]`` / ``record["taxonomy"]["parse_error"]`` say which.
-    Labels the prompt does not list (family None) go to ``unknown``.
+    None means the moment wasn't asked (``record["skipped"]``) or its response didn't
+    parse (``record["taxonomy"]["parse_error"]``). Labels the prompt doesn't list go to
+    ``unknown``.
     """
     taxonomy = record.get("taxonomy")
     if not taxonomy or taxonomy.get("actions") is None:
@@ -391,12 +365,10 @@ def pair(
 ) -> tuple[list[dict], Counter]:
     """Join gold and predicted label sets per predicted moment.
 
-    Returns (pairs, dropped). Each pair has ``moment_id``, ``split``, the gold
-    ``action`` wording the prompt was told, and ``gold`` / ``pred`` frozensets
-    (plus ``pred_unknown``). ``gold`` holds only the families the record's gold
-    labels mark present (``present_gold``). Moments that cannot be compared are counted in
-    ``dropped`` by reason rather than paired with an empty set, which would
-    read as "no actions".
+    Returns (pairs, dropped). Each pair has ``moment_id``, ``split``, the ``action``
+    wording the prompt was told, ``gold`` / ``pred`` frozensets and ``pred_unknown``.
+    ``gold`` holds only the families marked present (``present_gold``). Moments that
+    can't be compared are counted by reason in ``dropped``.
     """
     pairs: list[dict] = []
     dropped: Counter = Counter()
@@ -446,10 +418,10 @@ def pass_pairs(
     """Join the first and second pass's strategies on each of ``moment_ids``.
 
     Returns (pairs, dropped). Each pair has ``moment_id``, ``action`` (the
-    ``ACTION_WORDING`` of the families compared), and ``first`` / ``second``
-    frozensets holding only the families both passes marked present.
-    ``dropped`` counts moments by reason, plus ``disagreed_<family>`` for each
-    family left out because the passes disagreed on whether it was present.
+    ``ACTION_WORDING`` of the families compared), and ``first`` / ``second`` frozensets
+    with only the families both passes marked present. ``dropped`` counts moments by
+    reason, plus ``disagreed_<family>`` where the passes disagreed on a family's
+    presence.
     """
     pairs: list[dict] = []
     dropped: Counter = Counter()
@@ -513,11 +485,11 @@ def jaccard(a: frozenset, b: frozenset) -> float:
 def confusion(sets: list[tuple[frozenset, frozenset]]) -> dict[str, Counter]:
     """{reference label: Counter(compared label)} over (reference, compared) sets.
 
-    A label on both sides is a hit on the diagonal. Of the rest, every reference
-    label the compared side missed is paired with every label the compared side
-    added in the same moment; a miss with nothing added goes to the ``NONE``
-    column, an addition with nothing missed to the ``NONE`` row. So a row's
-    off-diagonal cells say what the compared side said instead.
+    A label on both sides goes on the diagonal. Within a moment, each reference label
+    the compared side missed is paired with every label it added. A miss with nothing
+    added goes in the ``NONE`` column; an addition with nothing missed goes in the
+    ``NONE`` row. So a row's off-diagonal cells show what the compared side said
+    instead.
     """
     matrix: dict[str, Counter] = {}
     for reference, compared in sets:
@@ -532,8 +504,10 @@ def confusion(sets: list[tuple[frozenset, frozenset]]) -> dict[str, Counter]:
 
 
 def set_metrics(sets: list[tuple[frozenset, frozenset]]) -> dict:
-    """Jaccard, micro precision/recall/F1, macro and weighted F1 and label
-    counts over (reference, compared) label sets."""
+    """Every set metric over (reference, compared) label sets.
+
+    Jaccard, micro precision/recall/F1, macro and weighted F1, and label counts.
+    """
     per_label: dict[str, Counter] = {}
     for reference, compared in sets:
         for label in reference | compared:
@@ -607,12 +581,10 @@ def family_sets(
     compared: str,
     categories: dict[str, str],
 ) -> list[tuple[frozenset, frozenset]]:
-    """(reference, compared) sets cut to ``family``'s labels, over the pairs
-    that compare that family.
+    """(reference, compared) sets for the pairs that compare ``family``.
 
-    Cutting both sides means a miss in one family is never paired with an
-    addition in the other. A compared label from a family the moment does not
-    compare is in no family's sets (``off_family_labels``).
+    Both sides are cut to that family's labels, so a miss in one family is never paired
+    with an addition in the other.
     """
     return [
         tuple(
@@ -627,11 +599,11 @@ def family_sets(
 def off_family_labels(
     pairs: list[dict], compared: str, categories: dict[str, str]
 ) -> Counter:
-    """Compared labels from a family the moment does not compare, by label.
+    """Counts of compared labels from a family the moment does not compare.
 
-    For the model: e.g. a rigor strategy on a moment the prompt was told was
-    scaffolding only. They are in no row's metrics and no confusion matrix;
-    this count is where they are reported.
+    For example, a rigor strategy predicted on a moment the prompt was told was
+    scaffolding only. These are left out of every metric and confusion matrix, and
+    reported only here.
     """
     out: Counter = Counter()
     for p in pairs:
@@ -643,7 +615,7 @@ def off_family_labels(
 def _compared_families_only(
     labels: frozenset, action: str, categories: dict[str, str]
 ) -> frozenset:
-    """``labels`` cut to the families ``action`` compares, as the family rows are."""
+    """``labels`` cut to the families ``action`` compares."""
     families = families_compared(action)
     return frozenset(label for label in labels if categories.get(label) in families)
 
@@ -651,12 +623,10 @@ def _compared_families_only(
 def grouped_metrics(
     pairs: list[dict], reference: str, compared: str, categories: dict[str, str]
 ) -> dict:
-    """``set_metrics`` over every pair, then per family (keyed by its gold
-    label, e.g. ``scaffolding_present``) with that family's confusion matrix.
+    """``set_metrics`` over every pair, then per family with its confusion matrix.
 
-    The all-moments row is cut to each pair's compared families, like the
-    family rows, so a label from a family the moment does not compare counts
-    nowhere; ``off_family_labels`` counts those separately.
+    Families are keyed by gold label, e.g. ``scaffolding_present``. Labels from a family
+    the moment does not compare are left out of every row; see ``off_family_labels``.
     """
     groups = {
         ALL: set_metrics(
@@ -715,10 +685,10 @@ def _metrics_table(groups: dict, reference: str, compared: str) -> list[str]:
 
 
 def _per_label_table(groups: dict, vocabulary: list[str], reference: str) -> list[str]:
-    """Precision, recall and F1 per label, one section per family group.
+    """Precision, recall and F1 per label, one section per family.
 
-    ``n`` is the label's count on the ``reference`` side (tp + fn). Labels are
-    in the prompt's order; any others follow alphabetically.
+    ``n`` is the label's count on the ``reference`` side. Labels are in the prompt's
+    order, then any others alphabetically.
     """
     lines: list[str] = []
     for name, m in groups.items():

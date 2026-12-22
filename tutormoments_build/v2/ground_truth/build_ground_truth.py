@@ -1,39 +1,31 @@
 """Build iteration/test ground-truth JSONL from multiply annotated v2 moments.
 
-This script reads every provider's annotations, collapses each moment's
-annotators into one label set, and writes them to ``data/ground_truth/`` split
-by ``splits.json``. The rules follow the "Combined labels" section of
-``annotation_stats.ipynb``.
+Reads every provider's annotations, combines each moment's annotators into one label
+set, and writes the result to ``data/ground_truth/``, split by ``splits.json``. The
+rules follow the "Combined labels" section of ``annotation_stats.ipynb``.
 
 Each moment gets one situation label and three action booleans:
 
-  situation_type  one of scaffold_only, scaffold_maj, fifty_fifty, rigor_maj,
-                  rigor_only (see ``situation_type``)
+  situation_type  scaffold_only, scaffold_maj, fifty_fifty, rigor_maj or rigor_only
   labels          scaffolding_present       the tutor scaffolded (any level)
                   rigor_present             the tutor pushed for rigor
                   over_scaffolding_present  the tutor over-scaffolded
 
-**Who votes.**
-Project staff (listed by annotator_id in ``DEFAULT_EXCLUDED_ANNOTATORS``) are
-dropped. If the same person saved
-the same role twice, only their highest ``revision`` counts. Selector,
-reannotator and adjudicators each count as one vote; an adjudicator's answers
-are read from ``payload["final"]``. Anyone who threw the moment out answered
-nothing and abstains rather than voting no.
+**Who votes.** The selector, the reannotator and each adjudicator get one vote. Only
+a person's latest save per role counts. Project staff
+(``DEFAULT_EXCLUDED_ANNOTATORS``) are dropped. Anyone who threw the moment out
+abstains; that is not a "no".
 
-**Situation.** Each situation checkbox is a vote for its side, so an annotator
-who ticked both scaffolding and rigor votes for both. Comparing the two sides'
-counts puts the moment in one of the five ``SITUATION_TYPES``.
+**Situation.** An annotator votes for scaffolding, rigor or both. The two counts
+decide the label (see ``situation_type``).
 
-**Action.** Each field is a majority over every vote, and a tie resolves True.
-Over-scaffolding is the annotator's literal ``scaffolding_amount ==
-"over_scaffolding"`` choice, resolved the same way; it is not inferred from the
-other labels.
+**Action.** Each label is a majority vote, and ties resolve to True.
+Over-scaffolding counts only the annotators' explicit ``scaffolding_amount ==
+"over_scaffolding"`` answers; it is not inferred from the other labels.
 
-**What is dropped:** retracted moments, moments the second pass or any
-adjudicator threw out, moments whose cut point anyone flagged as redrawn (the
-annotators then judged different excerpts), and moments with fewer than two
-usable votes.
+**Dropped moments.** Retracted; thrown out by the reannotator or any adjudicator;
+cut point flagged as redrawn (the annotators then judged different excerpts); or
+fewer than two usable votes.
 
 **Boundaries.** See ``adjudicated_boundaries``.
 
@@ -162,11 +154,10 @@ def load_annotator_labels(path: str) -> dict[str, str]:
 
 
 def annotator_label(annotation: dict, labels: dict[str, str]) -> str:
-    """De-identified stand-in for an annotator.
+    """De-identified label for an annotator.
 
-    Real names must not reach the ground-truth files. Anyone missing from the
-    label map falls back to their annotator_id, which is already a de-identified
-    UUID.
+    Real names must not reach the ground-truth files. Anyone missing from the label map
+    gets their annotator_id, which is already a de-identified UUID.
     """
     return labels.get(annotation["annotator_id"]) or annotation["annotator_id"]
 
@@ -177,11 +168,10 @@ def annotator_label(annotation: dict, labels: dict[str, str]) -> str:
 
 
 def latest_annotations(annotations: list[dict], excluded: frozenset[str]) -> list[dict]:
-    """One annotation per (annotator, role): staff dropped, re-saves collapsed.
+    """One annotation per (annotator, role), with staff dropped.
 
-    A re-save carries a higher ``revision`` and is what the annotator meant;
-    the earlier draft must not be read as a second opinion. First-seen order is
-    preserved so the annotator lists on a record stay stable across runs.
+    If someone saved a role more than once, only the highest ``revision`` is kept.
+    First-seen order is preserved, so output is stable across runs.
     """
     latest: dict[tuple[str, str | None], dict] = {}
     for annotation in annotations:
@@ -203,10 +193,9 @@ def _meta(annotation: dict) -> dict:
 def threw_out(annotation: dict) -> bool:
     """Whether this annotation's author threw the moment out.
 
-    Selectors have no ``meta`` block: selecting the moment is their vote to
-    keep it. An adjudicator who reverted someone else's throw-out does not undo
-    it here -- one throw-out from the second pass or any adjudicator drops the
-    moment, as in the notebook.
+    Always False for selectors, who have no ``meta`` block: selecting a moment is a vote
+    to keep it. An adjudicator who reverts someone else's throw-out does not undo it;
+    one throw-out is enough to drop the moment.
     """
     return bool(_meta(annotation).get("throw_out"))
 
@@ -219,8 +208,8 @@ def redrew_cut_point(annotation: dict) -> bool:
 def answered_payload(annotation: dict) -> dict | None:
     """The payload section this annotator filled in, or None if they abstained.
 
-    Adjudicators answer inside ``payload["final"]``. Either section left null is
-    an abstention, so a blank is never read as a row of "no"s.
+    Adjudicators answer inside ``payload["final"]``. If either section is null the
+    annotator abstained, so blanks are never read as "no".
     """
     payload = annotation["payload"]
     if threw_out(annotation):
@@ -267,14 +256,11 @@ def majority(values: list[bool], tie: bool) -> bool:
 
 
 def situation_type(moment_votes: list[dict[str, bool]]) -> str | None:
-    """Which way the moment's situation votes leaned, as one of ``SITUATION_TYPES``.
+    """The moment's situation label, one of ``SITUATION_TYPES``; None with no votes.
 
-    ``scaffold`` counts annotators who called for scaffolding and ``rigor`` those
-    who called for rigor; one annotator can be in both. The unanimous rows are
-    strict: ``scaffold_only`` means every annotator called for scaffolding and
-    nobody called for rigor.
-
-    Returns None where nobody voted.
+    Compares how many annotators called for scaffolding with how many called for rigor;
+    one annotator can call for both. The ``_only`` types are strict: everyone called for
+    that side and nobody for the other.
     """
     if not moment_votes:
         return None
@@ -324,10 +310,10 @@ def adjudications(annotations: list[dict]) -> list[dict]:
 
 
 def reannotated_boundaries(moment: dict, reannotation: dict | None) -> dict:
-    """The moment's boundaries as the second pass left them.
+    """The moment's boundaries after the second pass.
 
-    The ``moment`` record keeps the selector's boundaries, so the redraw is
-    applied here. ``new_*`` is null for whatever the reannotator left alone.
+    The ``moment`` record keeps the selector's boundaries, so the reannotator's changes
+    are applied here. A null ``new_*`` means they left that value alone.
     """
     meta = (reannotation or {}).get("payload", {}).get("meta") or {}
     boundaries = {field: moment.get(field) for field in BOUNDARY_FIELDS}
@@ -339,9 +325,9 @@ def reannotated_boundaries(moment: dict, reannotation: dict | None) -> dict:
 
 
 def adjudicator_draft(annotation: dict) -> dict | None:
-    """The boundaries one adjudicator drew (``payload["final_*"]``), or None.
+    """The boundaries one adjudicator drew (``payload["final_*"]``).
 
-    One who threw the moment out has no ``final`` and drew nothing.
+    None if they threw the moment out, since they then drew nothing.
     """
     payload = annotation["payload"]
     if not payload.get("final"):
@@ -363,24 +349,23 @@ def _draft_span(draft: dict) -> tuple[float, float]:
 
 
 def strictest_draft(drafts: list[dict]) -> dict:
-    """The draft that ends earliest; on an equal end, the one that starts later.
+    """The draft that ends earliest; if tied, the one that starts latest.
 
-    Taken whole, so the span that ships is one an adjudicator actually drew.
+    One draft is used whole, so the span is one an adjudicator actually drew.
     """
     return min(drafts, key=_draft_span)
 
 
 def adjudicated_boundaries(moment: dict, annotations: list[dict]) -> dict:
-    """start_turn / end_turn / cut_turn as the adjudicators left them.
+    """The final start_turn / end_turn / cut_turn.
 
-    * one adjudicator, or two who agree -> theirs
-    * two who disagree -> the span that ends earliest (``strictest_draft``),
-      with the cut most of the annotators chose (selector, second pass, and
-      each adjudicator). On a tie, or a winning cut outside that span, the
-      strictest adjudicator's own cut.
-    * no adjudicator drew any -> the second pass's
-    A value an adjudicator left blank keeps what they were shown (the second
-    pass's version).
+    - No adjudicator drew any: the second pass's.
+    - One adjudicator, or several who agree: theirs.
+    - Adjudicators disagree: the span that ends earliest (``strictest_draft``), with the
+      cut chosen most often by the selector, second pass and adjudicators. If that vote
+      ties or its winner falls outside the span, the strictest adjudicator's own cut.
+
+    A value an adjudicator left blank is filled from the second pass.
     """
     shown = reannotated_boundaries(moment, reannotation(annotations))
     drafts = []
@@ -412,10 +397,10 @@ def adjudicated_boundaries(moment: dict, annotations: list[dict]) -> dict:
 
 
 def boundaries_source(moment: dict, annotations: list[dict], boundaries: dict) -> str:
-    """Whose values ship: "selector", "reannotator" or "adjudicator".
+    """Whose boundaries these are: "selector", "reannotator" or "adjudicator".
 
-    Tested by value, so a pass that redrew a span exactly as it found it is not
-    credited with it.
+    Credits the earliest pass with the same values, so redrawing a span unchanged earns
+    no credit.
     """
     shown = reannotated_boundaries(moment, reannotation(annotations))
     if all(boundaries[f] == moment.get(f) for f in TURN_FIELDS):
@@ -433,8 +418,7 @@ def boundaries_source(moment: dict, annotations: list[dict], boundaries: dict) -
 def build_record(row: dict, split: str, labels_map: dict[str, str]) -> dict:
     """Assemble one ground-truth record from an annotations row.
 
-    ``row["annotations"]`` is expected to have been through
-    ``latest_annotations`` already, so staff are gone and re-saves collapsed.
+    ``row["annotations"]`` must already have been through ``latest_annotations``.
     """
     moment = row["moment"]
     annotations = row["annotations"]

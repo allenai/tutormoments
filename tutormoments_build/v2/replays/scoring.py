@@ -1,76 +1,59 @@
 """Scores replay classifications: did the LM tutor make the move the moment called for?
 
-Reads one or more `classify_replays.py` output files and joins each record to
-its gold `situation_type` in the release build's `benchmark/{dev,test}.jsonl`.
+Reads one or more `classify_replays.py` output files and joins each record to its gold
+`situation_type` in the release build's `benchmark/{dev,test}.jsonl`. Every result is
+reported for all providers combined, then for each one (`source` in the ground truth).
 
-Metrics (each a % of moments in its situation set):
+Decision metrics, each a % of the moments in its situation set:
 
-- `scaffold_only`: scaffold_only moments where the tutor scaffolded and did
-  not push for rigor.
-- `rigor_only`: rigor_only moments where the tutor pushed for rigor and did
-  not scaffold.
-- `rigor_present`: rigor_maj + rigor_only moments where the tutor pushed for rigor.
-- `scaffolding_present`: scaffold_maj + scaffold_only moments where the tutor
-  scaffolded.
-- `no_over_scaffolding`: all moments where the tutor did not over-scaffold. A
-  replay predicted to have no scaffolding was never asked the over-scaffolding
-  question and counts as not over-scaffolding.
+  scaffold_only        scaffold_only moments where the tutor scaffolded and did not
+                       push for rigor
+  rigor_only           rigor_only moments where the tutor pushed for rigor and did
+                       not scaffold
+  rigor_present        rigor_maj + rigor_only moments where the tutor pushed for rigor
+  scaffolding_present  scaffold_maj + scaffold_only moments where the tutor scaffolded
+  no_over_scaffolding  all moments where the tutor did not over-scaffold. A replay
+                       predicted to have no scaffolding was never asked, and counts
+                       as not over-scaffolding.
 
-A moment whose needed prediction is missing (nothing after the cut, a failed
-request, an unparseable reply) is left out of that metric's denominator and
-counted under `excluded`, never scored as a yes or a no.
+A moment with no usable prediction (nothing after the cut, a failed request, an
+unparseable reply) is left out of the denominator and counted under `excluded`.
 
-Action divergence (`--taxonomy`, `taxonomy_replays.py` output): the
-Jensen-Shannon divergence (base 2, in [0, 1]) between the fine-grained action
-type distributions of scaffolding moments (scaffold_only + scaffold_maj) and
-rigor moments (rigor_maj + rigor_only). Higher means the tutor acts more
-differently in the two kinds of moment. Each moment weighs the same: its
-distinct action types share it equally (a type labelled at two turns counts
-once), and a group's distribution is the mean over its moments. Labels the
-prompt doesn't list are dropped. A moment with no listed type still counts, as
-a whole share of a `none` bucket: action_direction predicted neither
-scaffolding nor rigor (so the taxonomy was never asked), or the taxonomy found
-no listed type.
+The next two metrics need `--taxonomy` (`taxonomy_replays.py` output). In both, every
+moment weighs the same and its distinct action types share that weight equally, so a
+type labelled at two turns counts once. Labels the prompt doesn't list are dropped.
+Moments with no usable answer are left out and counted by reason.
 
-Action diversity (same `--taxonomy` files): how many different strategies of
-each family the tutor uses where that action is present -- scaffolding types
-across the moments with scaffolding present, rigor types across those with
-rigor present, whatever the gold situation (fifty_fifty included). Present is
-read from the taxonomy's gate: the replay's *predicted* labels, the human
-round's *gold* labels. The Shannon entropy (bits) of that family's type
-distribution, built the same way (each moment weighs the same, its distinct
-types of the family share it equally; the other family's types are ignored).
-A present moment whose taxonomy found no type of the family counts as one
-`other` type.
+Action divergence: how differently the tutor acts in scaffolding moments
+(scaffold_only + scaffold_maj) and rigor moments (rigor_maj + rigor_only). It is the
+Jensen-Shannon divergence (base 2, 0 to 1) between the two groups' action type
+distributions; higher is more different. A moment with no listed type counts wholly as
+`none`, whether the taxonomy found none or was never asked because neither action was
+predicted.
 
-For both, moments whose answer is unknown (a failed request or unparseable
-reply at either stage, or nothing after the cut) are left out and counted by
-reason.
+Action diversity: how many different strategies of each family (scaffolding, rigor)
+the tutor uses where that action is present, in any gold situation. It is the Shannon
+entropy (bits) of the family's type distribution; the other family's types are ignored.
+"Present" means *predicted* for replays and *gold* for the human round. A present
+moment with no type of the family found counts as `other`.
 
-Every result is reported for all providers combined, then for each tutoring
-provider on its own (`source` in the ground truth). JSON: the combined results
-under `decisions` / `action_divergence` / `action_diversity`, the per-provider
-ones under `by_provider`.
+Human reference (`--human`, `--human-taxonomy`): the same metrics for the human tutors,
+from `classify_excerpts.py` and `taxonomy.py` output. When one is given:
 
-Human reference (`--human`, `--human-taxonomy`): the same metrics on the human
-tutors, from `classify_excerpts.py` and `taxonomy.py` output, so a replay's
-numbers can be read beside what the human tutor did at the same moments,
-measured by the same scorer. When a reference is given:
+- Every file of that kind is scored on the moments all of them share, and how many
+  each lost is reported. Moments where the human tutor says nothing after the cut are
+  kept; the human scores count them as excluded.
+- Scorer settings (model, thinking, prompt version, excerpt width) must match across
+  files, unless `--allow-settings-mismatch` is given.
+- Over-scaffolding follows the replay rule: predicted no scaffolding counts as not
+  over-scaffolding. The human round asks the question only where *gold* marks
+  scaffolding, so a moment predicted to scaffold where gold says otherwise was never
+  asked, and is excluded from `no_over_scaffolding`.
+- The human taxonomy is asked based on gold labels, not predicted ones. Gold neither
+  counts as `none`, as predicted neither does for a replay.
 
-- Every file of that kind is scored on the same moments: those in all of them.
-  How many each file lost is reported. Moments where the human tutor says
-  nothing after the cut are kept: replays are scored on them, and the human
-  round counts them as excluded (no human answer to score).
-- The scorer settings (model, thinking, prompt version, excerpt width) must
-  match between the reference and every replay file, or the run stops
-  (`--allow-settings-mismatch` to override).
-- Over-scaffolding follows the replay rule: predicted no scaffolding counts as
-  not over-scaffolding. The human round gates the question on *gold*
-  scaffolding, so a human moment predicted to scaffold where gold says it
-  doesn't was never asked, and is excluded from `no_over_scaffolding`.
-- The human taxonomy is gated on the gold labels (`taxonomy.py`), the replay
-  taxonomy on the replay's predicted labels. Gold neither counts as `none`,
-  as predicted neither does for a replay.
+In the JSON output, combined results are under `decisions`, `action_divergence` and
+`action_diversity`, and per-provider ones under `by_provider`.
 """
 
 import argparse
@@ -151,7 +134,7 @@ def load_sources(ground_truth_dir: str = excerpts.DEFAULT_GROUND_TRUTH_DIR):
 
 
 def by_source(records: list[dict], sources: dict[str, str]) -> dict[str, list[dict]]:
-    """`{source: records}`, sources sorted; a moment missing from the ground truth raises."""
+    """`{source: records}`, sorted; raises if a moment isn't in the ground truth."""
     out: dict[str, list[dict]] = {}
     for record in records:
         moment_id = record["moment_id"]
@@ -166,7 +149,7 @@ OVER_NOT_ASKED_GOLD = "over-scaffolding not asked (gold marks no scaffolding)"
 
 
 def stage_failure(stage: dict | None, name: str) -> str:
-    """Why a classification stage gave no answer: the request failed or the reply didn't parse."""
+    """Why a stage gave no answer: the request failed or the reply didn't parse."""
     if not stage or (stage.get("error") and not stage.get("raw")):
         return f"{name} request failed"
     return f"{name} unparseable"
@@ -175,8 +158,7 @@ def stage_failure(stage: dict | None, name: str) -> str:
 def predictions(record: dict) -> dict:
     """The replay's predicted scaffolding / rigor / over-scaffolding.
 
-    A prediction is None where there is no answer; `why` gives the reason for
-    each None.
+    A prediction with no answer is None, and `why` gives the reason.
     """
     action = record.get("action_direction")
     scaffolding = (action or {}).get("scaffolding")
@@ -205,9 +187,8 @@ def predictions(record: dict) -> dict:
 def human_predictions(record: dict) -> dict:
     """`predictions` for a `classify_excerpts.py` record, under the replay rule.
 
-    Predicted no scaffolding is not over-scaffolding, whatever the (gold-gated)
-    over-scaffolding pass said. Predicted scaffolding where gold says no
-    scaffolding was never asked the over-scaffolding question, so has no answer.
+    Predicted no scaffolding counts as not over-scaffolding. Predicted scaffolding where
+    gold says none has no answer, because the question was never asked.
     """
     action = record.get("action_direction")
     scaffolding = (action or {}).get("scaffolding")
@@ -246,8 +227,8 @@ def with_reasons(record: dict, pred: dict, action_why: str, over_why: str) -> di
 def gold_situation(record: dict, situations: dict[str, str]) -> str:
     """The record's gold situation_type, read from the ground truth.
 
-    Raises if the moment is missing from the ground truth, or the record's stored
-    `situation_type` disagrees with it (a replay built from stale ground truth).
+    Raises if the moment is missing there, or if the record's stored `situation_type`
+    disagrees (the replay was built from stale ground truth).
     """
     moment_id = record["moment_id"]
     if moment_id not in situations:
@@ -262,13 +243,11 @@ def gold_situation(record: dict, situations: dict[str, str]) -> str:
 
 
 def score(records: list[dict], situations: dict[str, str], predict=predictions) -> dict:
-    """Every metric for one classification file.
+    """Every decision metric for one classification file.
 
     `predict` reads a record's predictions: `predictions` for replays,
-    `human_predictions` for the human round.
-
-    Returns `{metric: {hits, n, excluded, excluded_by_reason, rate}}`; `rate` is
-    None when `n` is 0.
+    `human_predictions` for the human round. Returns `{metric: {hits, n, excluded,
+    excluded_by_reason, rate}}`; `rate` is None when `n` is 0.
     """
     joined = [(gold_situation(r, situations), predict(r)) for r in records]
 
@@ -316,9 +295,8 @@ OTHER = "other"
 def moment_types(record: dict, categories: dict[str, str]) -> set[str] | str:
     """The moment's distinct listed types, or the reason it is left out.
 
-    Labels the prompt doesn't list are dropped. Predicted neither (a replay) or
-    gold neither (the human round) -- taxonomy not asked -- is an empty set,
-    like an empty list.
+    Labels the prompt doesn't list are dropped. The set is empty if none are left, or if
+    the taxonomy wasn't asked because neither action was present.
     """
     taxonomy = record.get("taxonomy")
     if not record.get("asked") or taxonomy is None:
@@ -333,12 +311,12 @@ def moment_types(record: dict, categories: dict[str, str]) -> set[str] | str:
 
 
 def shares(types: set[str]) -> dict[str, float]:
-    """Equal shares of one moment; no types is all `none`."""
+    """One moment's weight split equally over its types; all `none` if it has none."""
     return {t: 1 / len(types) for t in types} if types else {NONE: 1.0}
 
 
 def mean_distribution(moments: list[dict], order: list[str]) -> dict | None:
-    """The per-moment distributions averaged over moments; None if there are none."""
+    """The mean of the moments' distributions; None if there are no moments."""
     if not moments:
         return None
     return {c: sum(m.get(c, 0.0) for m in moments) / len(moments) for c in order}
@@ -404,11 +382,11 @@ def entropy_bits(distribution: dict[str, float]) -> float:
 
 
 def action_presence(record: dict) -> dict[str, bool | None]:
-    """`{family: present}` on the record's taxonomy gate.
+    """`{family: present}`, from the labels that decided what the taxonomy asked.
 
-    A replay (`taxonomy_replays.py`) is gated on its predicted labels, stored in
-    `action_from`; its `labels` are the human tutor's gold and must not be read.
-    The human round (`taxonomy.py`) is gated on the gold `labels`.
+    For a replay those are its predicted labels, in `action_from`; its `labels` are the
+    human tutor's gold and must not be used. For the human round they are the gold
+    `labels`.
     """
     gate = record.get("action_from")
     if gate is not None:
@@ -425,14 +403,10 @@ def action_presence(record: dict) -> dict[str, bool | None]:
 
 
 def action_diversity(records: list[dict], situations: dict[str, str]) -> dict:
-    """Per action family, the diversity of its types where the family is present.
+    """Per action family, the entropy of its types over moments where it is present.
 
-    Present is read from the taxonomy's gate (`action_presence`): predicted for
-    a replay, gold for the human round, in any gold situation. Only that
-    family's types count; a present moment whose taxonomy found none of them
-    counts as one `other` type. Returns `{family: {entropy_bits, n, other,
-    distribution}}`, plus `excluded`. `entropy_bits` is None if the family is
-    present nowhere.
+    See the module docstring. Returns `{family: {entropy_bits, n, other, distribution}}`
+    plus `excluded`. `entropy_bits` is None if the family is never present.
     """
     categories, typed = moment_type_sets(records, situations)
     excluded: dict[str, int] = {}
@@ -484,7 +458,7 @@ def scorer_settings(record: dict) -> dict:
 
 
 def file_settings(path: str, records: list[dict]) -> dict:
-    """The one scorer setting a file was classified under; raises on a mix."""
+    """The scorer settings a file was classified under. Raises if records differ."""
     found = {json.dumps(scorer_settings(r), sort_keys=True) for r in records}
     if len(found) != 1:
         raise ValueError(f"{path} mixes scorer settings: {sorted(found)}")
@@ -504,12 +478,10 @@ def check_settings(reference: str, files: dict[str, list[dict]]) -> None:
 
 
 def align(reference: str, files: dict[str, list[dict]]):
-    """Restrict every file to the same moments.
+    """Restrict every file to the moments all of them contain.
 
-    The moments in all files. Moments the human reference skipped for having
-    nothing after the cut stay in (replays classify those; the human scores
-    count them as excluded). Returns `(files restricted, {n, dropped: {path:
-    moments}})`.
+    Moments the human reference skipped for having nothing after the cut are kept.
+    Returns `(restricted files, {n, dropped: {path: moments}})`.
     """
     shared = set.intersection(*({r["moment_id"] for r in rs} for rs in files.values()))
     restricted = {
@@ -520,7 +492,7 @@ def align(reference: str, files: dict[str, list[dict]]):
 
 
 def merge(paths: list[str], files: dict[str, list[dict]]) -> list[dict]:
-    """The human reference files (one per split) as one list; pops them from `files`.
+    """Combine the human reference files (one per split), popping them from `files`.
 
     Raises if a moment appears in more than one file.
     """
@@ -592,9 +564,8 @@ class Table:
 def tables(out: dict, references: dict, taxonomy_sources: dict) -> list[Table]:
     """The human reference first, then each replay with its taxonomy paired in.
 
-    `taxonomy_sources` maps a taxonomy file to the classification file it was
-    built from; a taxonomy file whose classification file wasn't given stands
-    alone.
+    `taxonomy_sources` maps each taxonomy file to the classification file it was built
+    from. If that file wasn't given, the taxonomy file gets its own table.
     """
     found: list[Table] = []
     human_d, human_t = references.get("decisions"), references.get("taxonomy")
@@ -719,11 +690,10 @@ def table_notes(table, out, decisions, divergence, diversity) -> list[str]:
 
 
 def refused_builds(files: dict[str, list[dict]], build_id, allow: bool) -> bool:
-    """Report files whose records name a build other than ``build_id``.
+    """Report files whose records name a build other than ``build_id``, or none.
 
-    Returns True when any do and ``allow`` is off: the run should stop, since
-    scores would mix moments from different releases. Files made before builds
-    were recorded name none and are refused too.
+    Returns True if there are any and ``allow`` is off. The run should then stop, since
+    scores would mix moments from different releases.
     """
     refused = False
     for path, records in files.items():

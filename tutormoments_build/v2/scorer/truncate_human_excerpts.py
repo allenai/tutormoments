@@ -1,44 +1,35 @@
-"""Human excerpts cut to at most N tutor turns after the cut, for a matched reference.
+"""Cut human excerpts to N tutor turns after the cut, to match the length of replays.
 
-Replays stop after a fixed number of tutor turns while the human excerpts run to
-the annotated moment's end. This writes a copy of the excerpt files whose
-moments end after the Nth tutor turn following the cut, so the human tutors are
-scored on a span the length of a replay's. The source excerpt files are only
-read.
+Replays stop after a fixed number of tutor turns, but human excerpts run to the
+annotated moment's end. This writes a copy of the excerpt files where each moment ends
+after its Nth tutor turn, so both are scored on spans of the same length.
 
-Replays are not bounded by the annotated moment's end, so by default neither is
-this: a moment with fewer than N tutor turns before its end runs on into the
-transcript until the Nth tutor turn (or the transcript ends). The span is then
-the transcript after the cut, not only the annotated moment; the gold labels
-still describe the annotated moment. `--within-moment` stops at the moment's
-end instead, writing `..._within_moment` files.
+Like a replay, the span can run past the annotated moment: if the moment has fewer than
+N tutor turns, it continues into the transcript until the Nth, or the transcript's end.
+The gold labels still describe the annotated moment. `--within-moment` stops at the
+moment's end instead, and writes `..._within_moment` files.
 
-A turn is a run of consecutive dialogue rows from one role. Enrichment rows
-(screen activity, pauses) do not start or end a turn. Any other dialogue row
-(the student's, or an unattributed one) ends a tutor turn. The new end is the
-last row of the Nth tutor turn, by the convention `excerpts` already uses for a
-moment's end: enrichments between that turn's rows are inside it, and those
-after its last dialogue row are not. With `--within-moment`, a moment with N
-or fewer tutor turns after the cut, and nothing after the last one, is unchanged.
+Turns are counted as in `excerpts.count_tutor_turns`. The new end is the last dialogue
+row of the Nth tutor turn, so screen activity and pauses after it are left out.
 
-Each excerpt is re-rendered from the transcripts with `excerpts.build_record`,
-after checking that the moment's original boundaries reproduce its stored
-excerpts exactly.
+Excerpts are re-rendered from the transcripts with `excerpts.build_record`, after
+checking that the original boundaries reproduce the stored excerpts exactly.
 
     python -m tutormoments_build.v2.scorer.truncate_human_excerpts --max-tutor-turns 3
 
-Output: `data/excerpts_human_<N>turns/{dev,test}.jsonl`, and the same moments as
-one replay-format file, `outputs/v2_human_reference/human_<N>turns.jsonl`.
+Output:
 
-The replay-format file is what makes the human reference comparable to LM
-replays: `classify_replays` and `taxonomy_replays` run on it unchanged, so the
-human tutor is scored by the same code, gates and prompt slots as a replay
-(`{action}` and the over-scaffolding gate from the scorer's own predictions,
-not gold). Its tutor is `human`; there is no simulated student.
+- `data/excerpts_human_<N>turns/{dev,test}.jsonl`
+- `outputs/v2_human_reference/human_<N>turns.jsonl`: the same moments as one
+  replay-format file, with tutor `human` and no simulated student.
 
-    python -m tutormoments_build.v2.replays.classify_replays \
+`classify_replays` and `taxonomy_replays` run on the replay-format file unchanged, so
+the human tutor is scored exactly as a replay is, with `{action}` and the
+over-scaffolding gate coming from the scorer's predictions, not gold:
+
+    python -m tutormoments_build.v2.replays.classify_replays \\
         outputs/v2_human_reference/human_3turns.jsonl --model claude-opus-5-5
-    python -m tutormoments_build.v2.replays.taxonomy_replays \
+    python -m tutormoments_build.v2.replays.taxonomy_replays \\
         outputs/v2_human_reference/human_3turns__scorer-claude-opus-5-5_v9_ctx20.jsonl
 """
 
@@ -63,9 +54,8 @@ def tutor_turn_end(
 ) -> int | None:
     """Index of the last dialogue row of the `max_turns`-th tutor turn after the cut.
 
-    Turns are counted as `excerpts.count_tutor_turns` counts them.
-
-    None when the moment ends inside or at that turn, so there is nothing to cut.
+    None if the moment ends at or before the end of that turn, so there is nothing to
+    cut. Turns are counted as in `excerpts.count_tutor_turns`.
     """
     turns = 0
     prev_role = None
@@ -86,11 +76,10 @@ def tutor_turn_end(
 
 
 def as_replay(record: dict, tutor_turns: int) -> dict:
-    """A truncated excerpt record in `replays.build_record`'s shape, tutor `human`.
+    """A truncated excerpt record in `replays.build_record`'s shape, with tutor `human`.
 
-    Carries what `classify_replays` and `taxonomy_replays` read: the excerpts,
-    gold labels and situation (for the over-scaffolding prompt's oracle slots,
-    as replays get), post-cut counts, and settings naming the human tutor.
+    Carries what `classify_replays` and `taxonomy_replays` read, including the gold
+    labels and situation that fill the over-scaffolding prompt's slots.
     """
     max_turns = record["truncated"]["max_tutor_turns"]
     return {

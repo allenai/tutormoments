@@ -1,32 +1,31 @@
 """Renders a replay's transcript as chat messages for the tutor or the student.
 
-The tutor and simulated student each see the conversation as turns, as a deployed
-chat model would: their own side is `assistant`, the other side is `user`, and
-the role prompt is the system prompt. The scorer and taxonomy classifier still
-read the flat excerpt text (`excerpts.format_row`); nothing here changes that.
+Each side sees the conversation as a deployed chat model would: the role prompt is
+the system prompt, its own turns are `assistant`, and the other side's are `user`.
+The scorer and taxonomy classifier don't use this; they read the flat excerpt text
+(`excerpts.format_row`).
 
-How each row is placed, from the viewer's side:
+Where each row goes:
 
 - Dialogue goes to its speaker's side, without the `Turn N. ROLE:` prefix.
   UNATTRIBUTED dialogue goes to the student's side, labelled.
-- A screen interaction whose text names its actor ("Tutor clicks...",
-  "Student draws...") goes to that actor's side.
+- A screen interaction that names its actor ("Tutor clicks...", "Student
+  draws...") goes to that actor's side.
 - Every other non-dialogue row (pauses, screen updates, problem changes,
-  interactions with no named actor) is an observation of the environment and
-  always goes to the `user` side, never into the model's own turn, as tool
-  results do in agent harnesses (Qwen's chat template renders them as tagged
-  text in a user turn). One between two of the model's own messages splits
+  interactions with no named actor) goes to the `user` side, as tool results do in
+  agent harnesses. If it falls between two of the model's own messages, it splits
   that turn.
-- Non-dialogue rows are wrapped in XML elements (`<pause>...</pause>`), so they
-  read as events rather than speech; see `content`.
 
-Rows that land on the same side in a row are merged into one message. Two
-dialogue messages are joined by `[NEW_MESSAGE]` (the delimiter the prompts ask
-the models to split their own replies with); a join next to a non-dialogue row
-is a plain newline, since those rows aren't messages. A chat that opens on `assistant` gets the version's `session_start`
-message first; a tutor chat that ends on `assistant` (a cut right after a tutor
-line) gets its `awaiting_reply` message last, so the model always answers a
-`user` turn.
+Non-dialogue rows are wrapped in XML elements (`<pause>...</pause>`) so they read as
+events, not speech; see `content`.
+
+Consecutive rows on the same side are merged into one message. Two dialogue rows
+are joined by `[NEW_MESSAGE]`, the delimiter the prompts ask models to use in their
+own replies; any other pair is joined by a newline.
+
+The model always answers a `user` turn. A chat that would open on `assistant` gets
+the prompt version's `session_start` message first, and a tutor chat cut right
+after a tutor line gets its `awaiting_reply` message at the cut.
 """
 
 import re
@@ -64,10 +63,9 @@ def actor(row: dict) -> str | None:
 def content(row: dict) -> str:
     """A row's text as it appears inside a message.
 
-    A non-dialogue row is wrapped in an XML element named for its type, with its
-    `[TAG]` prefix dropped, so its full extent (multi-line problem changes
-    included) is marked. Interactions with a named actor carry it as an
-    attribute. The text is not XML-escaped: it holds math like `3 < 5`.
+    A non-dialogue row loses its `[TAG]` prefix and is wrapped in an XML element named
+    for its type, with the actor as an attribute if there is one. The text is not
+    XML-escaped, since it holds math like `3 < 5`.
     """
     if row["turn_number"] is None:
         kind = row["type"]
@@ -114,9 +112,9 @@ def prefix_messages(
 ) -> list[dict]:
     """The transcript through the cut as messages from `view`'s side.
 
-    Opens on `user` (adding `session_start` if needed). If `awaiting_reply` is
-    given and the prefix ends on `assistant`, it is added at the cut, so it stays
-    in place once generated turns follow.
+    Adds `session_start` if the chat wouldn't open on `user`, and `awaiting_reply` (if
+    given) if it would end on `assistant`. The latter is added at the cut, so it stays
+    in place as generated turns follow.
     """
     if view not in VIEWS:
         raise ValueError(f"unknown view {view!r}; choose from {VIEWS}")
@@ -137,9 +135,9 @@ def chat_messages(
     session_start: str,
     awaiting_reply: str | None = None,
 ) -> list[dict]:
-    """The prefix then the generated rows as `{"role", "content"}` messages.
+    """The prefix and generated rows as `{"role", "content"}` messages.
 
-    The result ends on `user`, the turn the model answers; otherwise it raises.
+    Raises unless the result ends on `user`, the turn the model answers.
     """
     messages = prefix_messages(
         prefix, view, session_start=session_start, awaiting_reply=awaiting_reply
@@ -160,13 +158,11 @@ _XML_ELEMENT = re.compile(
 def flat_rows(rows: list[dict]) -> list[dict]:
     """Generated rows in the human transcripts' form, for the scorer's excerpt.
 
-    A model that sees screen rows as XML may write them that way itself. In a
-    human transcript screen activity is its own row, `[SCREEN INTERACTION] ...`
-    with no turn number, and only dialogue is numbered. So each of our XML
-    elements in a row's text becomes an unnumbered row of its type (the actor
-    attribute is dropped: the flat form never had one), the speech around it
-    stays dialogue, and the dialogue is renumbered from the first row's number
-    so no number is skipped. A row with none of our elements keeps its text.
+    Models that see screen rows as XML sometimes write that XML themselves, but human
+    transcripts give screen activity its own unnumbered row (`[SCREEN INTERACTION]
+    ...`). So each of our XML elements in a row's text becomes an unnumbered row of its
+    type, without the actor attribute, and the speech around it stays dialogue. Dialogue
+    is then renumbered from the first row's number so none is skipped.
     """
     out = []
     number = next(
@@ -200,7 +196,7 @@ def flat_rows(rows: list[dict]) -> list[dict]:
 
 
 def _add_speech(out: list[dict], row: dict, speech: str, number: int) -> int:
-    """Appends `speech` as dialogue numbered `number`, if any; the next number."""
+    """Append `speech`, if any, as dialogue `number`. Returns the next number."""
     speech = speech.strip()
     if not speech:
         return number
@@ -211,9 +207,8 @@ def _add_speech(out: list[dict], row: dict, speech: str, number: int) -> int:
 def reference_text(rows: list[dict]) -> str:
     """The student prompt's reference transcript (the real rows after the cut).
 
-    Dialogue keeps its `Turn N. ROLE:` lines, since the reference is an example to
-    imitate, not chat history; non-dialogue rows use the chat's XML elements, so
-    the simulator sees one convention.
+    Dialogue keeps its `Turn N. ROLE:` lines, since this is an example to imitate, not
+    chat history. Non-dialogue rows use the same XML elements as the chat.
     """
     return "\n".join(
         excerpts.format_row(r) if r["turn_number"] is not None else content(r)

@@ -2,14 +2,13 @@
 
 Reports four things:
 
-- Cohen's kappa between adjudicators, on the moments two adjudicators each
-  reviewed. Scored on the five ground-truth labels plus ``throw_out``. A moment
-  someone threw out has no labels, so the count differs per label. One table
-  pools everyone; then one table per adjudicator compares them against whoever
-  they were paired with. Each moment shows up in two of those per-person tables,
-  so don't average them.
-- How often the adjudicator keeps a label both annotators agreed on, and, when
-  the annotators disagreed, how often the adjudicator says yes.
+- Cohen's kappa between adjudicators, on moments two of them reviewed, for the
+  five ground-truth labels plus ``throw_out``. Thrown-out moments have no labels, so
+  the count differs per label. One table pools everyone; then one per adjudicator
+  compares them with whoever they were paired with. Each moment appears in two of
+  those per-person tables, so don't average them.
+- How often the adjudicator keeps a label both annotators agreed on, and how often
+  they say yes when the annotators disagreed.
 - How often the adjudicator agrees with the reannotator's throw-out decision.
 - How much the adjudicator changes the annotators' written explanations.
 
@@ -18,9 +17,9 @@ Usage:
     python -m tutormoments_build.v2.ground_truth.adjudicator_agreement --verbose
     python -m tutormoments_build.v2.ground_truth.adjudicator_agreement --json-out agreement.json
 
-Each annotation file (by default, providers C and A) is reported separately,
-never pooled. Without ``--verbose`` only the pooled-adjudicator kappa table is
-printed per file; ``--json-out`` always carries every number, keyed by file.
+Each annotation file (by default, providers C and A) is reported separately. Only
+the pooled kappa table is printed unless ``--verbose`` is given; ``--json-out`` always
+has every number, keyed by file.
 """
 
 import argparse
@@ -118,9 +117,9 @@ def adjudicator_labels(annotation: dict) -> dict[str, bool | None]:
 def moment_records(path: str, excluded: frozenset[str]):
     """Yield moment records, skipping the same moments the ground-truth build does.
 
-    Skips "no key moments" transcripts, retracted moments, and moments where
-    someone moved the cut point (the annotators then judged different excerpts).
-    Staff are dropped, and if someone saved twice only their latest save is kept.
+    Skips "no key moments" transcripts, retracted moments, and moments whose cut point
+    someone moved (the annotators then judged different excerpts). Staff are dropped,
+    and only each person's latest save is kept.
     """
     with open(path, encoding="utf-8") as fh:
         for line in fh:
@@ -136,8 +135,10 @@ def moment_records(path: str, excluded: frozenset[str]):
 
 
 def latest_by_role(annotations: list[dict], role: str) -> dict | None:
-    """The annotation for ``role``, or None. If two people have the same role,
-    warns and uses the first."""
+    """The annotation for ``role``, or None.
+
+    If two people have the same role, warns and uses the first.
+    """
     candidates = [a for a in annotations if a.get("role") == role]
     if not candidates:
         return None
@@ -155,9 +156,8 @@ def doubly_adjudicated(
 ) -> list[dict]:
     """One row per moment with exactly two adjudicators.
 
-    Each row is {"moment_id", "raters": (label, label), "labels": [dict, dict]}.
-    The two adjudicators are sorted by label so the same person is always
-    rater 1 for a given pair, which kappa needs.
+    Each row is {"moment_id", "raters": (label, label), "labels": [dict, dict]}. Raters
+    are sorted by label, so a given pair is always in the same order, as kappa needs.
     """
     rows = []
     for record in moment_records(path, excluded):
@@ -188,9 +188,8 @@ def doubly_adjudicated(
 def by_adjudicator(rows: list[dict]) -> dict[str, list[dict]]:
     """For each adjudicator, their shared moments with them as rater 1.
 
-    Rater 2 is whoever else reviewed each moment, so it can be different people.
-    Every moment appears under both of its adjudicators, so don't average the
-    results.
+    Rater 2 is whoever else reviewed the moment, so it varies. Every moment appears
+    under both of its adjudicators, so don't average the results.
     """
     oriented = defaultdict(list)
     for row in rows:
@@ -207,8 +206,10 @@ def by_adjudicator(rows: list[dict]) -> dict[str, list[dict]]:
 
 
 def cohens_kappa(pairs: list[tuple[bool, bool]]) -> float | None:
-    """Cohen's kappa over (rater A, rater B) pairs. None if there are no pairs
-    or everyone gave the same answer every time."""
+    """Cohen's kappa over (rater A, rater B) pairs.
+
+    None if there are no pairs, or everyone gave the same answer every time.
+    """
     n = len(pairs)
     if n == 0:
         return None
@@ -223,8 +224,10 @@ def cohens_kappa(pairs: list[tuple[bool, bool]]) -> float | None:
 
 
 def score(rows: list[dict]) -> dict[str, dict]:
-    """Per label: kappa, percent agreement and yes counts, using only moments
-    where both adjudicators answered."""
+    """Kappa, percent agreement and yes counts per label.
+
+    Uses only moments where both adjudicators answered.
+    """
     results = {}
     for field in LABEL_FIELDS:
         pairs = [
@@ -507,8 +510,10 @@ def _median(values) -> float | None:
 
 
 def text_edits(rows: list[dict]) -> dict[str, dict]:
-    """Per box: how often each kind of edit happened, and median size of the
-    change where the adjudicator started from an annotator's text."""
+    """Per box: how often each kind of edit happened, and the median size of the change.
+
+    The size covers only boxes where the adjudicator started from an annotator's text.
+    """
     results = {}
     for section, key in TEXT_BOXES:
         name = f"{section}.{key}" if section else key
@@ -623,9 +628,11 @@ def _moments(n: int) -> str:
 def report_file(
     path: str, labels: dict[str, str], excluded: frozenset[str], verbose: bool
 ) -> dict | None:
-    """Print the tables for one annotation file and return its numbers, or None
-    if it has no adjudicated moments. Without ``verbose`` only the pooled kappa
-    table is printed; the returned numbers are the same either way."""
+    """Print one annotation file's tables and return its numbers.
+
+    Returns None if the file has no adjudicated moments. Without ``verbose`` only the
+    pooled kappa table is printed; the returned numbers are the same either way.
+    """
     rows = doubly_adjudicated(path, labels, excluded)
     all_adjudications = adjudications(path, labels, excluded)
     if not rows and not all_adjudications:

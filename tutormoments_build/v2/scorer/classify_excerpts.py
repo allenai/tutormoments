@@ -1,47 +1,32 @@
 """Run the v2 classification prompts over human-human moment excerpts.
 
-``excerpts.py`` creates excerpts.
-
-Using prompts in ``tutormoments_build/prompts/v2/v2_scorer/<version>/``:
+Reads the excerpts ``excerpts.py`` writes and runs two prompts from
+``tutormoments_build/prompts/v2/v2_scorer/<version>/``:
 
   action_direction.md    scaffolding yes/no, rigor yes/no, plus a description
   over-scaffolding.md    over-scaffolding yes/no, plus a description
 
-The prompts are versioned by directory and ``--prompt-version`` defaults to the newest version present,
-and outputs are saved based on prompt version.
+Their answers are compared with the gold ``scaffolding_present``, ``rigor_present``
+and ``over_scaffolding_present`` labels.
 
-Together they predict ``scaffolding_present``, ``rigor_present``, ``over_scaffolding_present``,
-in a manner that allows for comparison w/ gold labels.
+**Gold inputs.** The over-scaffolding prompt is sent only where gold marks
+``scaffolding_present``, and some of its slots are filled from gold. From prompt v8 it
+also gets ``{descriptions}``: the student-state facets ``decompose_situation.py``
+extracted from the adjudicators' accounts (``data/ground_truth/student_state.jsonl``).
 
-**The over-scaffolding prompt is gated on the gold labels**.
-It is sent only where the gold marks ``scaffolding_present``, and its answer is
-scored against ``over_scaffolding_present``.
+**Options.**
 
-From prompt v8 the over-scaffolding prompt also receives ``{descriptions}``: a
-bullet list of the student-state facets ``decompose_situation.py`` extracted from
-the adjudicators' accounts (``data/ground_truth/student_state.jsonl``). Like the
-gold-filled slots, this is an oracle input.
+  --model           looked up in default_config.yaml, e.g. claude-opus-5,
+                    gemini-3.5-flash or gpt-5.6-sol
+  --prompt-version  defaults to the newest
+  --context-turns   lead-up before the cut: 20 dialogue turns by default, or
+                    ``full`` for the whole transcript
+  --passes          run only the named prompt(s)
+  --splits          defaults to ``dev``; ``test`` is held out unless named
 
-Both prompts run in one batch and read the same excerpt: by default, 20 dialogue
-turns before the cut through the moment's last row; with ``--context-turns
-full``, the whole transcript (``excerpts.py`` builds both). ``--passes`` runs
-only the named prompt(s), e.g. just over-scaffolding when only its prompt
-changed.
-
-``--model`` sets the model; looking up settings in default_config.yaml.
-Examples of models this script could run with:
-- claude-opus-5
-- gemini-3.5-flash
-- gpt-5.6-sol
-
-Predictions go to ``<out-dir>/<model>/<prompt version>/<width>/<split>.jsonl``.
-Existing files are only replaced with ``--overwrite``.
-
-Only the ``dev`` split runs by default. The ``test`` split is held out
-unless specified w/ ``--splits test``.
-
-Each prediction carries its excerpt's ``release`` block (the release build and
-input hashes, see ``release_data``), and ``description_from`` names the
+**Output.** ``<out-dir>/<model>/<prompt version>/<width>/<split>.jsonl``. Existing
+files are replaced only with ``--overwrite``. Each prediction carries its excerpt's
+``release`` block (see ``release_data``), and ``description_from`` names the
 student-state file and its sha256.
 
 Usage::
@@ -195,10 +180,9 @@ RANDOM = object()
 
 @dataclass(frozen=True)
 class PromptSet:
-    """One numbered revision of the v2 prompts, loaded from disk.
+    """One version of the v2 prompts, loaded from disk.
 
-    ``paths`` is what a prediction record reports it was made with, so the file
-    names the exact templates rather than only their version number.
+    ``paths`` is recorded on each prediction, to name the exact templates used.
     """
 
     version: str
@@ -215,14 +199,10 @@ def prompt_paths(version: str) -> dict[str, str]:
 
 
 def available_prompt_versions(root: str = PROMPT_ROOT) -> list[str]:
-    """Version directories present under ``root``, numerically where possible.
+    """Version directories under ``root``, in numeric order where possible.
 
-    ``root`` defaults to this module's prompt set; ``taxonomy`` passes its own.
-
-    Used to pick the default version and to make a bad --prompt-version say what
-    the alternatives are, so a missing prompt root is an empty list rather than
-    an error -- the caller either has a fallback or is already reporting a
-    failure and should not be derailed by a second one.
+    Returns an empty list if ``root`` is missing, since callers have a fallback or are
+    already reporting an error.
     """
     try:
         names = [
@@ -234,19 +214,11 @@ def available_prompt_versions(root: str = PROMPT_ROOT) -> list[str]:
 
 
 def latest_prompt_version(root: str = PROMPT_ROOT) -> str:
-    """The newest numbered prompt version present under ``root``.
+    """The newest numbered prompt version under ``root``: the default for a run.
 
-    This is what a bare run classifies with. A prompt revision is written to be
-    run, and a default pinned to a number would leave a bare run quietly
-    classifying with an older set and filing its predictions under that older
-    version -- the edit never exercised, and the comparison it was made to
-    settle never made.
-
-    Numbered versions sort numerically, so this is v10 rather than v9 once there
-    are ten of them. Unnumbered directories are ignored: a scratch copy left
-    beside the numbered sets must not become what a bare run uses. Falls back to
-    FALLBACK_PROMPT_VERSION when there is nothing to read, leaving the failure to
-    ``load_prompt_set``, which reports it with the versions that do exist.
+    Versions sort numerically (v10 after v9), and unnumbered directories, such as
+    scratch copies, are ignored. If there are none, returns ``FALLBACK_PROMPT_VERSION``
+    and leaves the error to ``load_prompt_set``.
     """
     numbered = [name for name in available_prompt_versions(root) if name.isdigit()]
     return numbered[-1] if numbered else FALLBACK_PROMPT_VERSION
@@ -255,9 +227,7 @@ def latest_prompt_version(root: str = PROMPT_ROOT) -> str:
 def load_prompt_set(version: str) -> PromptSet:
     """Load every template for one prompt version.
 
-    Both templates are read up front so a version missing one fails here, before
-    any moment is sent, rather than half way through a round that has already
-    been paid for.
+    All are read up front, so a missing one fails before any request is paid for.
     """
     paths = prompt_paths(version)
     templates = {}
@@ -280,14 +250,15 @@ def load_prompt_set(version: str) -> PromptSet:
 
 @dataclass(frozen=True)
 class V2Spec:
-    """One classification round's model and the request parameters it runs at.
+    """One classification round's model and request parameters.
 
-    ``thinking`` holds the provider-native parameters exactly as the config
-    stated them -- ``{"thinking": {"type": "adaptive"}, "effort": "xhigh"}``
-    for Anthropic, ``{"reasoning": "xhigh"}`` for OpenAI, ``{"thinking_budget":
-    -1, "include_thoughts": True}`` for Gemini -- and is handed to ``run_batch``
-    unchanged. Recorded on every prediction, so what a label was made at is
-    readable off the record without consulting a mapping.
+    ``thinking`` holds the provider-native parameters exactly as the config states them.
+    They are passed to ``run_batch`` unchanged and recorded on every prediction.
+    Examples::
+
+        Anthropic  {"thinking": {"type": "adaptive"}, "effort": "xhigh"}
+        OpenAI     {"reasoning": "xhigh"}
+        Gemini     {"thinking_budget": -1, "include_thoughts": True}
     """
 
     model: str
@@ -297,14 +268,11 @@ class V2Spec:
 
 
 def _native_thinking(block: str, model: str, entry: dict) -> dict:
-    """Pull the provider-native thinking parameters out of a config entry.
+    """The provider-native thinking parameters in a config entry, validated.
 
-    The legal keys depend on the model's provider, so an entry that names
-    another vendor's knob (an OpenAI model carrying Anthropic's ``effort``) is
-    a config error rather than a silently dropped setting. Validation is the
-    runtime's own ``resolve_thinking``, and it runs at config-read time: a
-    round that cannot be submitted as configured must fail before a batch is
-    built, not after it is paid for.
+    Raises on a key the model's provider doesn't use (e.g. Anthropic's ``effort`` on an
+    OpenAI model) and on anything ``resolve_thinking`` rejects. This runs when the
+    config is read, so a bad entry fails before a batch is submitted.
     """
     allowed = NATIVE_THINKING_KEYS[infer_provider(model)]
     unknown = set(entry) - allowed
@@ -321,24 +289,17 @@ def _native_thinking(block: str, model: str, entry: dict) -> dict:
 
 
 def model_knobs(model: str, scoped: dict, config_path=None) -> tuple[str, str, dict]:
-    """Request parameters for a ``--model`` id: ``v2.models``, then the arms.
+    """Look up a ``--model`` id in ``v2.models``, then in ``benchmark_models``.
 
-    Returns ``(block name, model id, the entry's raw provider-native keys)``.
-    The model id is resolved rather than echoed back: an arm may be named for
-    the filesystem while carrying a vendor-prefixed id, and it is the id the
-    client has to be pointed at.
+    Returns ``(block name, model id, the entry's raw provider-native keys)``. An arm can
+    be given by name or by model id; the model id is what's returned.
 
-    Scoring models for this round belong under ``v2.models``: they classify
-    moments and are never replayed as tutors, while ``benchmark_models`` is the
-    arm roster ``tutormoments run`` draws its candidates from. A model already
-    on that roster needs no second entry -- it resolves to its arm, so it
-    classifies at exactly the parameters the benchmark runs it with.
+    Models used only for scoring belong in ``v2.models``. One that is already a
+    benchmark arm needs no second entry, and runs at the arm's settings.
 
-    A model in neither place raises rather than defaulting: an unconfigured
-    model has no declared reasoning condition, and guessing one would misreport
-    how a label was made. A model id carried by several arms is equally
-    ambiguous -- the arms differ precisely in the parameters being asked for --
-    so it raises too, naming them so the arm can be picked by name.
+    Raises if the model is in neither place, since guessing its reasoning settings would
+    misreport how a label was made. Also raises if several arms share the model id; name
+    the arm instead.
     """
     from tutormoments.config import load_config, resolve_arm
 
@@ -378,18 +339,12 @@ def model_knobs(model: str, scoped: dict, config_path=None) -> tuple[str, str, d
 
 
 def phase_config(config_path=None, model: str | None = None) -> V2Spec:
-    """Return the v2 classification phase spec (model/thinking/poll_interval).
+    """The v2 classification settings: model, thinking and poll_interval.
 
-    ``model`` overrides the v2 block's model. Its request parameters then come
-    wholesale from ``model_knobs``, never merged with the v2 block's: the
-    entry is the override's *complete* reasoning condition, and inheriting
-    anything would cross vendors -- an OpenAI model carrying the baseline's
-    Anthropic ``effort`` -- or misreport the depth a label was made at. Every
-    entry therefore states its condition in full; a provider with a reasoning
-    knob and an entry that sets none of it is a config error, not a default.
-
-    ``poll_interval`` is a property of the round, not of the model, so it stays
-    whatever the v2 block says under an override.
+    ``model`` overrides the v2 block's model. Its thinking parameters then come only
+    from its own config entry (``model_knobs``), never merged with the v2 block's, so
+    every entry must state them in full. ``poll_interval`` always comes from the v2
+    block.
     """
     from tutormoments.config import load_config
 
@@ -431,7 +386,7 @@ def phase_config(config_path=None, model: str | None = None) -> V2Spec:
 def load_excerpts(excerpt_dir: str, stems=DEFAULT_SPLITS) -> dict[str, list[dict]]:
     """Return {split stem: [excerpt record, ...]} in file order.
 
-    A missing split file is not an error -- a round may have produced only one.
+    A missing split file is skipped with a warning. Raises if none are found.
     """
     out: dict[str, list[dict]] = {}
     for stem in stems:
@@ -457,9 +412,8 @@ def load_excerpts(excerpt_dir: str, stems=DEFAULT_SPLITS) -> dict[str, list[dict
 def load_student_state(path: str = DEFAULT_STUDENT_STATE) -> dict[str, dict]:
     """Return {moment_id: student-state record} from decompose_situation.py.
 
-    Records with ``facets`` None (no description, or an unparsed response) are
-    skipped, so filling that moment's prompt raises (see ``description_slot``)
-    instead of sending an empty slot.
+    Records with ``facets`` None (no description, or an unparsed response) are left out,
+    so filling a prompt that needs them raises (see ``description_slot``).
     """
     if not os.path.exists(path):
         raise FileNotFoundError(
@@ -483,8 +437,7 @@ def attach_descriptions(
 ) -> None:
     """Attach each excerpt record's student-state facets, in place.
 
-    Moments without facets are left alone; filling a prompt that needs them
-    then raises (see ``description_slot``).
+    Moments without facets are left alone (see ``load_student_state``).
     """
     for records in excerpts.values():
         for record in records:
@@ -501,13 +454,10 @@ def attach_descriptions(
 def fill(template: str, excerpt: str, slots: dict[str, str] | None = None) -> str:
     """Substitute ``{excerpt}`` and any gold ``slots`` into a v2 prompt template.
 
-    Uses ``PLACEHOLDER``, not ``str.format``: both templates contain a literal
-    JSON object, whose braces ``format`` would read as fields.
-
-    Any unfilled placeholder raises, including unknown ones, so a slot renamed
-    in a new prompt version fails loudly instead of reaching the model as
-    literal text. All placeholders are substituted in one pass, so braces in
-    transcript text or teachers' accounts are never treated as slots.
+    Raises if any placeholder is left unfilled, so a slot renamed in a new prompt
+    version can't reach the model as literal text. Substitution is a single pass, so
+    braces in a transcript are never read as slots. ``str.format`` won't work here
+    because the templates contain literal JSON.
     """
     values = {**(slots or {}), "excerpt": excerpt}
     unfilled = [
@@ -534,12 +484,10 @@ def gold_presence(record: dict) -> tuple[bool, bool]:
 def gold_slots(record: dict, presence=gold_presence) -> dict[str, str]:
     """The gold-filled slot values for one moment.
 
-    ``presence(record) -> (scaffolding, rigor)`` is where ``{action}`` comes
-    from: the gold labels by default; replay classification passes the
-    stage-1 prediction instead (``classify_replays``).
+    ``presence(record) -> (scaffolding, rigor)`` decides ``{action}``. It defaults to
+    the gold labels; ``classify_replays`` passes the stage-1 prediction instead.
 
-    Raises instead of guessing when the moment lacks data a slot needs, since a
-    wrong value would misreport the condition the label was made under.
+    Raises if the moment lacks data a slot needs.
     """
     situation = record.get("situation_type")
     if situation is None:
@@ -567,10 +515,8 @@ def gold_slots(record: dict, presence=gold_presence) -> dict[str, str]:
 def description_slot(record: dict) -> str:
     """The ``{descriptions}`` value: the student-state facets as a bullet list.
 
-    Starts with a newline, since templates place the slot after a colon. An
-    empty facet list becomes ``NO_FACETS_LINE``. A moment with no student-state
-    record raises rather than leaving the slot blank, which would misreport the
-    condition the label was made under.
+    Starts with a newline, since templates place the slot after a colon. An empty facet
+    list becomes ``NO_FACETS_LINE``. Raises if the moment has no student-state record.
     """
     state = record.get(DESCRIPTION_KEY)
     if not state:
@@ -587,8 +533,8 @@ def over_scaffolding_slots(
 ) -> dict[str, str] | None:
     """Gold slots for the over-scaffolding prompt, or None if it takes none.
 
-    Returns only the slots the template uses, so the record shows exactly what
-    the model was told. ``presence`` as in ``gold_slots``.
+    Only the slots the template uses are returned, so the record shows exactly what the
+    model was told. ``presence`` is as in ``gold_slots``.
     """
     if not uses_gold_slots(template):
         return None
@@ -601,14 +547,9 @@ def over_scaffolding_slots(
 
 
 def excerpt_at(record: dict, width: str = EXCERPT_WIDTH) -> str:
-    """The moment's excerpt rendered at ``width`` of lead-up.
+    """The moment's excerpt at ``width`` (an ``excerpts.width_key``).
 
-    Excerpt files carry one rendering per width built, keyed by
-    ``excerpts.width_key`` (see ``excerpts.DEFAULT_CONTEXT_WIDTHS``). A missing
-    width is a build/consumer mismatch rather than a data problem, so it raises
-    with the command that fixes it instead of silently falling back to a window
-    the prompt was not written for -- an excerpt file built before ``full``
-    existed would otherwise hand the prompts a truncated session.
+    Raises, naming the command to run, if the excerpt file wasn't built at that width.
     """
     available = record.get("excerpts") or {}
     rendered = available.get(width)
@@ -622,32 +563,24 @@ def excerpt_at(record: dict, width: str = EXCERPT_WIDTH) -> str:
 
 
 def wants_over_scaffolding(record: dict) -> bool:
-    """Whether the over-scaffolding prompt applies to this moment.
+    """Whether to ask the over-scaffolding prompt: only if gold marks scaffolding.
 
-    Gold-gated -- see the module docstring. The prompt asks whether the tutor
-    scaffolded too much, which presumes they scaffolded, so it is asked only
-    where the gold marks ``scaffolding_present``. The gold never marks
-    over-scaffolding without it, so the gate drops no positive.
+    The prompt presumes the tutor scaffolded. Gold never marks over-scaffolding without
+    scaffolding, so this drops no positives.
     """
     labels = record.get("labels") or {}
     return bool(labels.get("scaffolding_present"))
 
 
 def has_post_cut_content(record: dict) -> bool:
-    """Whether there is anything after the cut point for a prompt to classify.
+    """Whether there is anything after the cut for a prompt to classify.
 
-    Both prompts ask what the tutor does *after* the cut, so a moment ending at
-    its own cut point gives them nothing to read and is not sent at all. Screen
-    activity counts as content: an enrichment row like "[SCREEN INTERACTION]
-    Tutor writes 3x7 on the board" is a pedagogical move, so a moment whose
-    post-cut span is all enrichment is still classified.
+    There may not be: annotators sometimes draw the cut on the moment's last turn.
+    Screen activity counts as content, since it can be a teaching move ("Tutor writes
+    3x7 on the board").
 
-    It does exclude moments: an annotator can draw the cut on the moment's last
-    turn, often in a moment only one turn long. The run report counts what it
-    actually excludes.
-
-    Excerpt files built before ``post_cut_rows`` existed have no field to read;
-    those moments are classified, and the caller warns.
+    Excerpt files built before ``post_cut_rows`` existed can't be checked; their moments
+    are classified, and the caller warns.
     """
     return record.get("post_cut_rows", 1) > 0
 
@@ -663,12 +596,10 @@ def build_entries(
 ) -> tuple[list[dict], Counter]:
     """Build the batch entries for one round. Returns (entries, per-pass counts).
 
-    Only the ``passes`` named get entries, each filled from the ``width``
-    rendering of its excerpt.
-
-    ``gate(record)`` decides who is asked the over-scaffolding prompt and
-    ``presence`` fills its ``{action}``; both default to the gold labels (the
-    human round). Replay classification passes the stage-1 prediction.
+    Builds entries only for the named ``passes``, from the excerpt at ``width``.
+    ``gate(record)`` decides which moments get the over-scaffolding prompt and
+    ``presence`` fills its ``{action}``. Both default to the gold labels; replay
+    classification passes the stage-1 prediction.
     """
     from tutormoments.client import build_batch_entry
 
@@ -734,9 +665,8 @@ def build_entries(
 def _loads_object(text: str) -> dict | None:
     """Parse model output into a JSON object, or None if it isn't one.
 
-    Unwraps a single-element list (models occasionally wrap the object), and
-    falls back to the first braced span when the response carries prose or a
-    code fence around the JSON.
+    Also accepts an object wrapped in a one-element list, or surrounded by prose or a
+    code fence.
     """
     if not text:
         return None
@@ -773,14 +703,9 @@ _LABEL_TO_PRESENCE = {
 def parse_action_direction(text: str) -> tuple[dict, bool]:
     """Parse an action_direction response. Returns (fields, had_error).
 
-    The prompt's ``{"scaffolding": ..., "rigor": ...}`` shape is the one the v1
-    structure pass already reads, so the yes/no extraction reuses
-    ``tutormoments.scoring.parse_action_label`` -- including its regex fallback
-    for responses with extra text around the JSON -- and expands the label it
-    returns back into the two booleans. ``description`` is read separately,
-    since that parser drops everything but the label.
-
-    ``scaffolding``/``rigor`` are None when the response could not be parsed.
+    ``scaffolding`` and ``rigor`` are None if the response couldn't be parsed. They are
+    read with v1's ``tutormoments.scoring.parse_action_label``, which tolerates extra
+    text around the JSON. That parser drops ``description``, so it is read separately.
     """
     from tutormoments.scoring import parse_action_label
 
@@ -801,7 +726,7 @@ _YES_NO = {"yes": True, "no": False}
 def parse_over_scaffolding(text: str) -> tuple[dict, bool]:
     """Parse an over-scaffolding response. Returns (fields, had_error).
 
-    ``over_scaffolding`` is None when the response could not be parsed.
+    ``over_scaffolding`` is None if the response couldn't be parsed.
     """
     obj = _loads_object(text)
     if obj is not None:
@@ -831,9 +756,9 @@ def parse_over_scaffolding(text: str) -> tuple[dict, bool]:
 
 
 def with_max_tokens(entry: dict, max_tokens: int) -> dict:
-    """A copy of one batch entry asking for ``max_tokens`` of output.
+    """A copy of a batch entry asking for ``max_tokens`` of output.
 
-    Copied, not mutated: the caller keeps the entries to parse results against.
+    The original is left unchanged, since the caller parses results against it.
     """
     request = entry["request"]
     config = {**request.get("generation_config", {}), "max_output_tokens": max_tokens}
@@ -848,9 +773,8 @@ def run_entries(
 ) -> dict:
     """Submit one batch and return {key: {"text", "usage"} | {"error", ...}}.
 
-    ``batch_id`` resumes polling an in-flight batch instead of submitting a new
-    one; the entries passed must be the ones that batch was submitted with,
-    since they drive result parsing.
+    ``batch_id`` resumes an in-flight batch instead. ``entries`` must then be the ones
+    it was submitted with, since results are parsed against them.
     """
     from tutormoments.client import ModelClient, resolve_max_tokens, run_batch
 
@@ -900,7 +824,7 @@ def failed(result: dict | None) -> bool:
 
 
 def classification_needs_retry(key: str, result: dict | None) -> bool:
-    """Resend a classification request that failed or whose reply doesn't parse."""
+    """Whether a classification request failed or its reply doesn't parse."""
     if failed(result):
         return True
     if key.startswith(f"{ACTION_PREFIX}__"):
@@ -921,9 +845,9 @@ def run_with_retries(
 ) -> tuple[dict, dict[str, int]]:
     """Run one batch, resending requests up to `max_retries` times.
 
-    `retry_if(key, result)` picks what is resent; by default only failed
-    requests. Each retry is a new batch of just those. Token usage is added up
-    over every attempt. Returns (results by key, attempts by key).
+    `retry_if(key, result)` picks which to resend: by default, only failed requests.
+    Each retry is a new batch of just those. Returns (results by key, attempts by key),
+    with token usage summed over every attempt.
     """
     results = dict(
         run_entries(entries, cfg, batch_id=batch_id, display_name=display_name)
@@ -973,11 +897,9 @@ def _sum_usage(*usages: dict) -> dict:
 
 
 def _pass_result(raw: dict | None, parse) -> dict:
-    """Shape one pass's output: parsed fields, plus the raw text and any error.
+    """One pass's output: parsed fields, raw text, token usage and any error.
 
-    The raw response is kept so a parse failure or a surprising label can be
-    read back without re-running the batch, and the token usage so the round's
-    cost is recoverable per moment.
+    The raw text is kept so a surprising label can be checked without a rerun.
     """
     raw = raw or {}
     text = raw.get("text", "")
@@ -1002,15 +924,11 @@ def build_record(
 ) -> dict:
     """Assemble one prediction record from an excerpt record and the batch results.
 
-    ``over_scaffolding`` is None when the pass was not asked about this moment
-    (the gold gate), which is distinct from a pass that ran and answered "no".
-    A pass left out of ``passes`` is None too; ``passes`` on the record says
-    which ran.
+    A pass is None if it wasn't asked: the gold gate excluded the moment, or the pass
+    isn't in ``passes`` (also stored on the record).
 
-    A moment with nothing after its cut point is not classified at all: both
-    passes are None and ``skipped`` says why. The record is still written, so a
-    prediction file accounts for every moment in the excerpt file and a join
-    against the ground truth never comes up short.
+    A moment with nothing after its cut is still written, with both passes None and the
+    reason in ``skipped``, so the file covers every moment in the excerpt file.
     """
     moment_id = excerpt_record["moment_id"]
     classified = has_post_cut_content(excerpt_record)
@@ -1109,9 +1027,8 @@ def classify(
 ) -> tuple[dict[str, list[dict]], Counter]:
     """Classify every split in one pooled batch.
 
-    Returns ({split stem: [prediction record, ...]}, counts). All splits share
-    the batch -- moment ids are unique across them, and the records are split
-    apart again on the way out.
+    Returns ({split stem: [prediction record, ...]}, counts). Splits can share a batch
+    because moment ids are unique across them.
     """
     flat = [record for records in excerpts.values() for record in records]
     entries, counts = build_entries(flat, prompts, passes, width)
@@ -1158,18 +1075,10 @@ def classify(
 def prediction_dir(
     out_dir: str, model: str, prompt_version: str, width: str = EXCERPT_WIDTH
 ) -> str:
-    """The output directory for one model's predictions at one prompt version
-    and excerpt width.
+    """``<out_dir>/<model>/<prompt_version>/<width>``.
 
-    Predictions are filed under the model that made them so a comparison run
-    does not overwrite the round before it, and under the prompt version below
-    that so a prompt revision does not either -- an edited prompt asks a
-    different question, and its answers are a different result set rather than a
-    fresher copy of the old one. Width sits below version for the same reason:
-    the same prompt over a different lead-up is a different experiment. Model
-    ids can carry a vendor prefix
-    ("deepseek-ai/DeepSeek-V4-Pro"), which would otherwise nest a directory;
-    the separator is flattened so every model gets exactly one level.
+    Each combination has its own directory, so rounds never overwrite each other. "/" in
+    a model id ("deepseek-ai/DeepSeek-V4-Pro") is flattened to keep it one level.
     """
     return os.path.join(out_dir, model.replace("/", "_"), prompt_version, width)
 
@@ -1181,12 +1090,9 @@ def existing_outputs(out_dir: str, stems) -> list[str]:
 
 
 def check_writable(out_dir: str, stems, overwrite: bool) -> None:
-    """Refuse to clobber existing predictions unless --overwrite says to.
+    """Raise if predictions already exist, unless ``overwrite`` is set.
 
-    Called before the batch is submitted, not before the write: a round costs
-    real money, and discovering at the end that the results have nowhere to go
-    would either throw them away or force the overwrite this check exists to
-    prevent.
+    Call this before submitting the batch, so a paid round always has somewhere to go.
     """
     if overwrite:
         return
@@ -1234,12 +1140,7 @@ def _yes_no_counts(records: list[dict], pass_name: str, field: str) -> str:
 
 
 def _model_line(cfg: "V2Spec | None") -> list[str]:
-    """The model the round ran (or would run) against, and its reasoning settings.
-
-    The parameters are printed in the provider's own parlance, so a dry run
-    reports the depth the round will actually be submitted at rather than
-    leaving it to be inferred from the config file.
-    """
+    """The round's model and its reasoning settings, in the provider's own terms."""
     if not cfg:
         return []
     knobs = ", ".join(f"{k}: {v}" for k, v in sorted(cfg.thinking.items()))
@@ -1252,12 +1153,10 @@ def _prompt_line(
     passes=PASSES,
     width: str = EXCERPT_WIDTH,
 ) -> list[str]:
-    """The prompt version and excerpt width the round ran, and where its
-    predictions land.
+    """The round's prompt version, excerpt width and output location.
 
-    Printed on dry runs too: version and width decide what the prompts read
-    and where results go, so they're worth confirming before paying for a
-    round. Also notes when --passes narrows the round.
+    Printed on dry runs too, so they can be checked before paying. Also notes when
+    --passes narrows the round.
     """
     if prompts is None:
         return []
@@ -1366,7 +1265,7 @@ def report(
 def context_width(value: str) -> str:
     """``--context-turns`` as an ``excerpts`` width key: ``full`` or a turn count.
 
-    Normalised via ``excerpts.width_key``, so "020" and "20" give the same key.
+    Normalised, so "020" and "20" give the same key.
     """
     if value == excerpts.FULL_KEY:
         return value
@@ -1474,10 +1373,10 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def pick_moment(excerpts: dict[str, list[dict]], prefix: str) -> dict | None:
-    """Find one moment to print: the first id matching ``prefix``, or a random one.
+    """The moment to print: the first id matching ``prefix``, or a random one.
 
-    ``prefix`` is RANDOM when ``--print`` was passed bare. Random picks are drawn
-    across every loaded split, so ``--splits`` narrows the pool.
+    ``prefix`` is RANDOM when ``--print`` has no value; the pick is then from every
+    loaded split.
     """
     flat = [record for records in excerpts.values() for record in records]
     if prefix is RANDOM:

@@ -2,24 +2,26 @@
 
 For each tutor arm and tutor prompt, in order:
 
-1. `replays` -- the LM tutor / simulated student loop (resumable).
+1. `replays` -- the LM tutor / simulated student loop.
 2. `classify_replays` -- action_direction, then over-scaffolding.
 3. `taxonomy_replays` -- fine-grained action types.
 
-Then `scoring` on every run together, against the human reference over both
-splits (`classify_excerpts` / `taxonomy.py` output at the same scorer
-settings), so all runs are scored on the same moments.
+Then `scoring` runs once on all of them, with the human reference for both splits at
+the same scorer settings, so everything is scored on the same moments.
 
-Every setting is each script's default (models from `default_config.yaml`,
-latest prompt versions, 20-turn excerpts); this module only chains the scripts
-and adds no logic of its own. To change a setting, run the scripts one by one.
+This module only chains the scripts, at their default settings. To change a setting,
+run the scripts one by one.
 
-Rerunning picks up where a run stopped: replays resume, and a classification
-or taxonomy file that already covers its input's moments is kept. One that
-covers different moments (e.g. a pilot's, before the full run) stops the run,
-unless `--overwrite-stale` replaces it. A step that fails stops its run (the
-other runs go on). A batch interrupted mid-run is resubmitted from scratch;
-to resume it instead, run that script with its `--batch-id`.
+Rerunning picks up where a run stopped:
+
+- Replays resume, and classification and taxonomy files that already cover their
+  input's moments are kept.
+- A file covering different moments (e.g. from a pilot) stops that run, unless
+  `--overwrite-stale` replaces it.
+- An interrupted batch is resubmitted from scratch. To resume it instead, run that
+  script with its `--batch-id`.
+
+If a step fails, its run stops and the others go on.
 
 Usage:
     python -m tutormoments_build.v2.replays.replay_pipeline --tutor gpt-6-astra --tutor-prompt plain --turns 3 --dry-run
@@ -104,7 +106,7 @@ def plan(
 
 
 def human_reference() -> tuple[list[str], list[str]]:
-    """The human round's files at the replay scorer's settings, both splits."""
+    """The human reference files at the replay scorer's settings, for both splits."""
     width = classify_replays.WIDTH
     scorer = classify_replays.scorer_spec().model.replace("/", "_")
     taxonomy = C.phase_config().model.replace("/", "_")
@@ -132,7 +134,7 @@ def coverage(output: str, source: str) -> str:
 
 
 def run_step(name: str, output: str, source: str, main, argv, args) -> bool:
-    """Runs one classification step unless its output is current; True if done."""
+    """Run one classification step unless its output is current. True if done."""
     state = coverage(output, source)
     if state == "current":
         print(f"[{name}] {output} is current; skipped")

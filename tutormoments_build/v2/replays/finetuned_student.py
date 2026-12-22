@@ -1,15 +1,13 @@
 """The fine-tuned simulated student: tutormoments-sim/qwen3-8b-next-turn-v2.
 
-Unlike the oracle and consistent students, this one is not a chat model with a
-system prompt. It was trained to continue a plain transcript inside the
-assistant turn, so each call is one raw completions request: the training
-header, then the conversation as `Label: text` turns separated by blank lines,
-ending with `Student:`. The reply stops at the next blank line.
+Unlike the oracle and consistent students, this model has no system prompt. It was
+trained to continue a plain transcript inside the assistant turn, so each call is one
+raw completions request: the training header, then `Label: text` turns separated by
+blank lines, ending with `Student:`. The reply stops at the next blank line.
 
-Prompt building, trimming and the resample rules follow the model's own
-`student_sim.py` (at the revision in `finetuned_student.yaml`) exactly; the
-header text lives in `prompts/v2/student_finetuned/<version>/`. Settings are in
-`finetuned_student.yaml`.
+Prompt building, trimming and resampling exactly follow the model's own
+`student_sim.py`, at the revision in `finetuned_student.yaml`. That file also holds
+the settings; the header text is in `prompts/v2/student_finetuned/<version>/`.
 """
 
 import os
@@ -38,8 +36,10 @@ def load_settings(path: Path = SETTINGS) -> dict:
 
 
 def load_header(version: str) -> str:
-    """The training header: system and user turns, then an open assistant turn
-    with Qwen3's empty think block (thinking off)."""
+    """The training header: system and user turns, then an open assistant turn.
+
+    The assistant turn starts with Qwen3's empty think block (thinking off).
+    """
     system = resource_text(f"{PROMPT_ROOT}/{version}/system.md").rstrip("\n")
     ask = resource_text(f"{PROMPT_ROOT}/{version}/ask.md").rstrip("\n")
     return (
@@ -65,8 +65,10 @@ def turns_from_rows(rows: list[dict]) -> list[tuple[str, str]]:
 
 
 def clean(text) -> str:
-    """A turn without blank lines inside it (a blank line would read as a new
-    speaker); single line breaks stay, as in training."""
+    """A turn with its blank lines removed, since one would read as a new speaker.
+
+    Single line breaks stay, as in training.
+    """
     return re.sub(r"\n\s*\n+", "\n", str(text)).strip()
 
 
@@ -196,7 +198,7 @@ class FinetunedStudent:
         return response.choices[0].text.strip(), _usage(response)
 
     def next_turn(self, turns) -> Reply:
-        """The student's next turn; a stuck reply is resampled (the card's rules).
+        """The student's next turn, resampling stuck replies by the model card's rules.
 
         Usage covers every sample, rejected ones included.
         """

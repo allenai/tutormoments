@@ -1,45 +1,8 @@
 """Score v2 predictions against the gold labels: precision, recall, F1.
 
-``classify_excerpts.py`` writes predictions to
-``<pred-dir>/<model>/<prompt version>/<excerpt width>/<split>.jsonl``. Each
-record carries the gold ``labels`` it was made against, so scoring needs nothing
-else.
-
-Every task is reported in up to three blocks:
-
-  all moments        every moment with a usable prediction
-  agreed             only the moments the ground truth flags as agreed for that
-                     construct (the per-record ``agreement`` flags)
-  short moments      only the moments with ``--short-tutor-turns`` (3 by
-                     default) or fewer tutor turns after the cut point
-
-The agreed block needs ``agreement`` flags on the ground-truth records. The
-current build (``build_ground_truth.py``) resolves each label by majority vote
-over every annotator and does not write them, so against today's ground truth
-the block is skipped and the run says so, rather than scoring an empty subset
-as zeros. Where the flags exist the subset is per construct: a moment can be
-agreed for rigor and contested for scaffolding, and it is scored in the agreed
-block of the one and not the other.
-
-The short-moment block is a different cut of the same predictions: how the
-model does on moments about as long as a replay, which runs 3 tutor turns. It is
-a slice on the moment, not on the labels, so it drops positives and negatives
-alike and its precision and recall both move freely. The count is
-``excerpts.count_tutor_turns`` over the annotated moment, read from the
-transcripts (``--transcripts``) between the ground truth's cut and end: a run
-of consecutive tutor rows is one turn, and screen activity is not counted. It
-describes the moment, not the file scored, so the block holds the same moments
-whether the predictions read the full or a truncated excerpt.
-
-Per-annotator values are not in the prediction records, so the agreement flags
-are read back from the ground truth (``--ground-truth-dir``, by default the
-pinned release build's ``benchmark/``) and joined on ``moment_id``.
-
-Predictions name the release build their excerpts came from (``release``). A
-prediction file from a build other than the ground truth's is not scored unless
-``--allow-build-mismatch`` is given: its gold labels and moments may differ. Where a moment's gold labels there no longer match the ones the
-prediction was made against, the predictions are stale relative to the ground
-truth and the run says so.
+Reads the predictions ``classify_excerpts.py`` writes to
+``<pred-dir>/<model>/<prompt version>/<excerpt width>/<split>.jsonl``. Each record
+carries the gold ``labels`` it was made against.
 
 Three binary tasks are scored, positive class = True:
 
@@ -47,15 +10,29 @@ Three binary tasks are scored, positive class = True:
   rigor              action_direction.rigor            vs labels.rigor_present
   over-scaffolding   over_scaffolding.over_scaffolding vs labels.over_scaffolding_present
 
-Over-scaffolding is scored only on the moments it was asked about (the gold gate
-in ``classify_excerpts``): elsewhere there is no prediction, not a "no".
+Each is reported in up to three blocks:
 
-A moment with no usable prediction -- never classified, not asked, a failed
-request, or a response that would not parse -- is left out of the counts and
-reported separately, broken down by reason under each block. Scoring an
-unparsed response as "no" would credit a parse failure as a correct negative on
-the mostly-negative tasks, which reads as a better model rather than a broken
-one.
+  all moments      every moment with a usable prediction
+  agreed           moments whose annotators agreed on that label
+  short moments    moments with at most ``--short-tutor-turns`` tutor turns after the
+                   cut (default 3, a replay's length)
+
+**Agreed.** Needs per-label ``agreement`` flags in the ground truth
+(``--ground-truth-dir``), joined on ``moment_id``. The current build
+(``build_ground_truth.py``) doesn't write them, so this block is skipped with a note.
+
+**Short moments.** Turns are counted by ``excerpts.count_tutor_turns`` over the
+annotated moment in the transcripts (``--transcripts``). The block therefore holds the
+same moments whichever excerpts the predictions read.
+
+**Not scored.** A moment with no usable prediction (never classified, not asked, a
+failed request, an unparsed response) is left out and counted by reason. Treating it as
+"no" would reward failures, since most gold answers on some tasks are "no".
+Over-scaffolding is asked only where gold marks scaffolding.
+
+**Mismatched data.** Predictions from a different release build than the ground truth
+are not scored unless ``--allow-build-mismatch`` is given. If a moment's gold labels
+have changed since it was classified, the run says so.
 
 Usage::
 
@@ -67,9 +44,7 @@ Usage::
     python -m tutormoments_build.v2.scorer.evaluate_scorer --short-tutor-turns 2
     python -m tutormoments_build.v2.scorer.evaluate_scorer --ground-truth-dir temp/release/builds/<build_id>/benchmark
 
-Without ``--prompt-version`` or ``--context-turns``, every prompt version and
-excerpt width found is scored, so a bare run compares them all against the same
-gold.
+By default every prompt version and excerpt width found is scored, for comparison.
 """
 
 import argparse
@@ -155,13 +130,14 @@ def score(pairs: list[tuple[bool, bool]]) -> dict:
 
 
 def not_scored_reason(record: dict, pass_name: str, field: str, gold_field: str):
-    """Why ``record`` has nothing to score for one task, or None if it does.
+    """Why ``record`` can't be scored for one task, or None if it can.
 
-    A ``NOT_SCORED_COLUMNS`` key, or ``"no_gold"``. "not_asked" is the
-    over-scaffolding gold gate; "response_failed" covers both a request that
-    errored and one whose result never made it into the file. "not_run" is a
-    pass excluded with --passes (records without a ``passes`` field ran every
-    pass).
+    One of the ``NOT_SCORED_COLUMNS`` keys, or ``"no_gold"``:
+
+      not_asked        gold marks no scaffolding, so over-scaffolding wasn't asked
+      response_failed  the request errored, or its result is missing from the file
+      not_run          the pass was excluded with --passes (records without a ``passes``
+                       field ran every pass)
     """
     if pass_name not in record.get("passes", PASSES):
         return "not_run"
@@ -180,11 +156,7 @@ def not_scored_reason(record: dict, pass_name: str, field: str, gold_field: str)
 
 
 def collect(records: list[dict], pass_name: str, field: str, gold_field: str) -> tuple:
-    """Return ([(gold, predicted), ...], Counter of not-scored reasons) for one task.
-
-    A record is not scored when there is no prediction or no gold label to pair
-    it with; the reason is counted rather than guessed at as a "no".
-    """
+    """Return ([(gold, predicted), ...], Counter of not-scored reasons) for one task."""
     pairs, not_scored = [], Counter()
     for record in records:
         reason = not_scored_reason(record, pass_name, field, gold_field)
@@ -205,16 +177,13 @@ def _not_scored(reasons: Counter) -> dict:
 def agreed_records(
     records: list[dict], agreement: dict[str, dict], gold_field: str
 ) -> tuple[list[dict], int]:
-    """Records the ground truth flags as agreed for one construct.
+    """Records whose annotators agreed on one label. Returns (kept, n_unknown).
 
-    Returns (kept, n_unknown); unknown is a moment the ground truth has no
-    agreement flags for, which is a moment that has left the ground truth since
-    it was classified rather than a contested one -- it belongs in neither
-    subset, so it is counted and dropped.
+    ``n_unknown`` counts moments with no agreement flags, which have left the ground
+    truth since they were classified. They are dropped.
 
-    For over-scaffolding the flag is agreement on the *declared* amount, the
-    only over-scaffolding question annotators answer, and the only thing the
-    gold ``over_scaffolding_present`` is built from.
+    For over-scaffolding, the flag is agreement on the declared scaffolding amount,
+    which is what the gold label is built from.
     """
     kept, unknown = [], 0
     for record in records:
@@ -230,12 +199,11 @@ def agreed_records(
 def short_records(
     records: list[dict], tutor_turns: dict[str, int], max_turns: int
 ) -> tuple[list[dict], int]:
-    """Records whose moment has ``max_turns`` or fewer tutor turns after the cut.
+    """Records whose moment has at most ``max_turns`` tutor turns after the cut.
 
-    ``tutor_turns`` is ``excerpts.tutor_turns_by_moment``. Returns (kept,
-    n_unknown); unknown is a moment with no count (not in the ground truth, or
-    its transcript not found), which cannot be placed on either side of the
-    threshold, so it is counted and dropped rather than guessed at.
+    ``tutor_turns`` is ``excerpts.tutor_turns_by_moment``. Returns (kept, n_unknown);
+    ``n_unknown`` counts moments with no turn count (not in the ground truth, or no
+    transcript found), which are dropped.
     """
     kept, unknown = [], 0
     for record in records:
@@ -259,11 +227,9 @@ def read_predictions(path: str) -> list[dict]:
 
 
 def read_ground_truth(ground_truth_dir: str, split: str) -> list[dict] | None:
-    """One split's ground-truth records, or None when the file is not there.
+    """One split's ground-truth records, or None if the file is missing.
 
-    Scoring the whole set needs nothing but the predictions; only the agreed
-    subset needs the ground truth back, so a missing file is a skipped subset
-    rather than an error.
+    Not an error, because the all-moments block doesn't need the ground truth.
     """
     path = os.path.join(ground_truth_dir, f"{split}.jsonl")
     if not os.path.exists(path):
@@ -278,11 +244,10 @@ def read_ground_truth(ground_truth_dir: str, split: str) -> list[dict] | None:
 
 
 def agreement_by_moment(ground_truth: list[dict]) -> dict[str, dict] | None:
-    """{moment_id: agreement flags} -- per construct, did the annotators match.
+    """{moment_id: whether the annotators agreed, per label}.
 
-    None when no record carries ``agreement``: the majority-vote build does not
-    write it, and reading every moment as "no flags" would empty the agreed
-    block and report it as zeros.
+    None if no record carries ``agreement`` (the majority-vote build doesn't write it),
+    so the agreed block is skipped, not reported as zeros.
     """
     if not any("agreement" in r for r in ground_truth):
         return None
@@ -295,12 +260,9 @@ build_mismatch = release_data.build_mismatch
 
 
 def stale_moments(predictions: list[dict], ground_truth: list[dict]) -> list[str]:
-    """Moments whose gold labels have moved since the predictions were made.
+    """Moments whose gold labels have changed since the predictions were made.
 
-    The agreement flags are joined on moment_id, so they only describe these
-    predictions while the labels beside them still match. Where they do not, the
-    predictions want re-running against the current ground truth; scoring goes
-    ahead either way, but not silently.
+    These should be classified again. Scoring still goes ahead, with a warning.
     """
     gold = {r["moment_id"]: r.get("labels") or {} for r in ground_truth}
     return sorted(
@@ -330,12 +292,9 @@ def find_models(pred_dir: str, model: str | None) -> list[str]:
 
 
 def find_prompt_versions(model_dir: str, prompt_version: str | None) -> list[str]:
-    """Prompt-version subdirectories to score under one model.
+    """Prompt versions to score under one model: the one asked for, or all present.
 
-    Default is every version present, so a bare run reports each revision of the
-    prompts side by side -- which is the comparison a prompt edit is made to
-    settle. Versions sort numerically where they are numbers, so v10 lands after
-    v9 rather than after v1.
+    Sorted numerically, so v10 comes after v9.
     """
     if prompt_version:
         return [prompt_version]
@@ -348,11 +307,9 @@ def find_prompt_versions(model_dir: str, prompt_version: str | None) -> list[str
 
 
 def find_widths(version_dir: str, width: str | None) -> list[str]:
-    """Excerpt-width subdirectories to score under one prompt version.
+    """Excerpt widths to score under one prompt version: the one asked for, or all.
 
-    Defaults to every width present, widest first, so narrower windows print
-    after the full transcript they are compared with. Directories that aren't
-    width keys are skipped.
+    Sorted widest first. Directories that aren't width keys are skipped.
     """
     if width:
         return [width]
@@ -373,11 +330,9 @@ def evaluate(
 ) -> list[dict]:
     """Score every task over one split's prediction records.
 
-    Each row carries three subsets: ``all``, every moment with a usable
-    prediction; ``agreed``, only the moments the ground truth flags as agreed on
-    that construct, and None when there are no agreement flags to join against;
-    and ``short``, only the moments with ``short_turns`` or fewer tutor turns
-    after the cut point (``tutor_turns``; with none, every moment is unknown).
+    Each row has three subsets, described in the module docstring: ``all``, ``agreed``
+    (None without agreement flags) and ``short`` (at most ``short_turns`` turns; without
+    ``tutor_turns``, every moment counts as unknown).
     """
     short, short_unknown = short_records(records, tutor_turns or {}, short_turns)
 
@@ -440,8 +395,7 @@ def _no_gold_lines(rows: list[dict], block: str) -> list[str]:
 def report(
     model: str, prompt_version: str, width: str, split: str, rows: list[dict]
 ) -> str:
-    """One block per subset: all moments, the ones flagged as agreed, and
-    the ones with a short post-cut span."""
+    """The text report for one split: one block per subset."""
     header = (
         f"  {'task':<18}{'n':>6}{'gold yes':>10}{'TP':>5}{'FP':>5}{'FN':>5}{'TN':>5}"
         f"{'prec':>8}{'rec':>7}{'F1':>7}"
@@ -508,10 +462,9 @@ def report(
 
 
 def load_tutor_turns(ground_truth_dir: str, transcripts: list[str]) -> dict[str, int]:
-    """``excerpts.tutor_turns_by_moment``, or {} when its inputs are not here.
+    """``excerpts.tutor_turns_by_moment``, or {} if an input file is missing.
 
-    A missing ground truth or transcripts file costs the short block, not the
-    run: every moment is then reported as having no count.
+    Every moment is then reported as having no count, and the run goes on.
     """
     try:
         return excerpts.tutor_turns_by_moment(ground_truth_dir, transcripts)

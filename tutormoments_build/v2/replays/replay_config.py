@@ -1,8 +1,7 @@
 """Reads and checks the `v2_replay` config block: the student, scorer and traits models.
 
-`tutormoments.config` doesn't check this block, so this module does when the
-config is read. A bad setting fails before any API call. See README.md,
-"Replays".
+`tutormoments.config` doesn't check this block, so it is checked here when read, before
+any API call. See README.md, "Replays".
 """
 
 from dataclasses import dataclass

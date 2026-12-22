@@ -1,27 +1,19 @@
 """Assign v2-annotated transcripts to the `iterate` / `heldout` splits.
 
-Splits are **append-only**: a re-run assigns only transcripts not yet in the
-manifest and never moves an existing one.
+Splits are **append-only**: a rerun assigns only transcripts not yet in the manifest
+and never moves an existing one. ``--dry-run`` prints the current totals.
 
-One run reads every provider's annotations file (DEFAULT_ANNOTATIONS_FILES).
-Each provider is split on its own, balanced against its own running totals, so
-one provider never makes up for another's drift.
+One run reads every provider's annotations file (``DEFAULT_ANNOTATIONS_FILES``), but
+each provider is balanced on its own, so one never makes up for another's drift.
 
-Current split (transcripts, as of batch 6):
+How a provider's new transcripts are assigned (deterministic given seed + manifest):
 
-    provider               iterate   heldout
-    tutoring_provider_a        167       167
-    tutoring_provider_c         53        52
-
-How a batch is assigned, per provider (deterministic given seed + manifest):
-
-1. Collect the provider's transcript ids not yet in the manifest, sorted.
-2. Shuffle with ``random.Random(f"{seed}:{batch}:{provider}")``.
-   (Batches 1-5 predate providers and used ``f"{seed}:{batch}"``; they are
-   frozen, so the change does not affect them.)
-3. Order heaviest-first (the shuffle breaks ties) and give each id to whichever
-   split is furthest below its target share. Filling the gap, rather than
-   flipping a coin per transcript, keeps the ratio on target across batches.
+1. Collect the ids not yet in the manifest, sorted.
+2. Shuffle with ``random.Random(f"{seed}:{batch}:{provider}")``. (Batches 1-5
+   predate providers and used ``f"{seed}:{batch}"``; they are frozen.)
+3. Order heaviest-first, with the shuffle breaking ties, and give each id to the split
+   furthest below its target share. This keeps the ratio on target across batches,
+   which a coin flip per transcript would not.
 
 Usage:
     # preview without touching the manifest
@@ -78,12 +70,11 @@ def source_of_file(annotations_path: str) -> str:
 def summarize_transcripts(annotations_path: str) -> dict[str, dict]:
     """Return {transcript_id: {"n_moments": int, "no_key_moments": bool, "source": str}}.
 
-    The annotations JSONL carries one row per moment, plus rows shaped
-    ``{"transcript_id", "no_key_moments_record"}`` for transcripts an annotator
-    reviewed and found nothing in. Both kinds count as annotated transcripts and
-    both are eligible for a split.
+    The file has one row per moment, plus a ``{"transcript_id",
+    "no_key_moments_record"}`` row for each transcript an annotator reviewed and found
+    nothing in. Both kinds of transcript are eligible for a split.
 
-    A row's own ``source`` (some providers include one) must match the file's.
+    If a row has its own ``source``, it must match the file's.
     """
     source = source_of_file(annotations_path)
     moments: Counter[str] = Counter()
@@ -180,7 +171,7 @@ def write_manifest(path: str, manifest: dict) -> None:
 
 
 def read_splits(path: str = DEFAULT_MANIFEST) -> dict[str, str]:
-    """Convenience accessor for downstream code: {transcript_id: split}."""
+    """{transcript_id: split}, for downstream code."""
     manifest = load_manifest(path)
     return {tid: rec["split"] for tid, rec in manifest["assignments"].items()}
 
@@ -212,8 +203,8 @@ def assign_new(
 ) -> tuple[dict[str, dict], list[str]]:
     """Assign every transcript not already in the manifest, provider by provider.
 
-    Returns (new_assignments, ordered_new_ids). Existing assignments are read
-    for the running totals but never modified.
+    Returns (new_assignments, ordered_new_ids). Existing assignments count toward the
+    running totals but are never changed.
     """
     assignments = manifest["assignments"]
     batch = len(manifest["batches"]) + 1

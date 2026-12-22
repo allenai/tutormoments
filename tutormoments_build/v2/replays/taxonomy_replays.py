@@ -1,17 +1,17 @@
 """Labels the fine-grained tutor actions in classified replays.
 
-Runs the same `classify_action` prompt as `taxonomy.py`, but `{action}` and
-whether a replay is asked come from that replay's own `action_direction`
-prediction (from `classify_replays.py`), not from the human tutor's gold labels.
+Runs the same `classify_action` prompt as `taxonomy.py`, but `{action}` and whether a
+replay is asked come from its own `action_direction` prediction, not from the human
+tutor's gold labels.
 
-Reads a `classify_replays.py` output file, plus the replay file it names
-(`replay.file` on each record; `--replays` overrides). Writes
-`<classification stem>__taxonomy-<model>_v<version>.jsonl` beside it. The
-excerpt width defaults to the one the classification was made at.
+Reads a `classify_replays.py` output file and the replay file it names (`replay.file`
+on each record, or `--replays`). Writes
+`<classification stem>__taxonomy-<model>_v<version>.jsonl` beside it. The excerpt width
+defaults to the classification's.
 
-A replay is not asked when nothing follows its cut, when its action_direction
-request failed or was unparseable, or when it was predicted to neither scaffold
-nor push for rigor. Each case is written with its reason.
+A replay is not asked if nothing follows its cut, if its action_direction request
+failed or didn't parse, or if it was predicted to neither scaffold nor push for rigor.
+It is still written, with the reason.
 
 Usage::
 
@@ -43,7 +43,7 @@ ACTION_FAILED = "action_direction request failed"
 
 
 def replay_file(classified: list[dict]) -> str:
-    """The one replay file every classification record names."""
+    """The replay file named by every classification record."""
     files = {r["replay"]["file"] for r in classified}
     if len(files) != 1:
         raise ValueError(f"classification records name {len(files)} replay files")
@@ -53,8 +53,8 @@ def replay_file(classified: list[dict]) -> str:
 def join(classified: list[dict], replays: dict[str, dict]) -> list[dict]:
     """Each replay record with its classification attached under `classification`.
 
-    Raises if a classified moment is missing from the replay file, or the replay
-    was regenerated (different settings) after it was classified.
+    Raises if a classified moment is missing from the replay file, or if the replay's
+    settings changed after it was classified.
     """
     out = []
     for record in classified:

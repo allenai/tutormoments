@@ -1,16 +1,15 @@
-"""Runs that write one JSON line per moment as they go, so they can resume.
+"""Resumable runs that write one JSON line per moment.
 
-Used by the persona and replay scripts. Each record is written as soon as it's
-made, so an interrupted run loses only the moments in progress. A rerun skips
-moments already in the file. A moment that raises is logged and left out, so
-the next run retries it.
+Used by the persona and replay scripts. Each record is written as soon as it's made,
+so an interrupted run loses only the moments in progress. A rerun skips moments
+already in the file. A moment that raises is logged and left out, so the next run
+retries it.
 
-With `overwrite`, new records go to `<path>.partial` and replace the file only
-once all of them succeed. If any fail, the old file is left as it was.
+With `overwrite`, new records go to `<path>.partial`, which replaces the file only if
+every moment succeeds.
 
-A file holds records from one release build only: a run whose `release` names
-a different build than the records it would keep (or keeps records naming no
-build) is refused before any work is done.
+A file holds records from one release build only. A run that would mix builds, or add
+to records that name no build, is refused before any work is done.
 """
 
 import datetime
@@ -50,10 +49,9 @@ def pending(moments, path: str, overwrite: bool = False) -> list:
 
 
 def check_one_build(kept, path: str, release: dict | None) -> None:
-    """Refuse to add records from ``release``'s build beside ``kept`` from another.
+    """Raise if ``kept`` holds records from a build other than ``release``'s.
 
-    Records naming no build (made before builds were recorded) count as a build
-    of their own, so they are refused beside new ones too.
+    Records that name no build (made before builds were recorded) are refused too.
     """
     build_id = (release or {}).get("build_id")
     others = release_data.build_mismatch(kept, build_id)
@@ -70,10 +68,8 @@ def run(
 ) -> list[dict]:
     """Run `work(moment) -> record` for each pending moment, writing as it goes.
 
-    ``release`` is the build the new records come from (see release_data); the
-    records left in the file must name the same one.
-
-    Returns the records this call wrote.
+    ``release`` is the build the new records come from (see `release_data`); records
+    already in the file must name the same one. Returns the records this call wrote.
     """
     existing = load_by_id(path)
     todo = pending(moments, path, overwrite)

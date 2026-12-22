@@ -1,36 +1,30 @@
 """Label the fine-grained tutor actions after the cut in human-human moment excerpts.
 
-Runs ``prompts/v2/classify_action/<version>/classify_action.md`` over the
-excerpts ``excerpts.py`` builds. ``--prompt-version`` defaults to the newest
-numbered version directory present, and each record names the version, path and
-hash of the prompt it was made with. The prompt lists scaffolding and rigor action types and asks which ones
-the tutor uses after the cut, as a JSON array of
+Runs ``prompts/v2/classify_action/<version>/classify_action.md`` over the excerpts
+``excerpts.py`` builds. The prompt lists scaffolding and rigor action types and asks
+which ones the tutor uses after the cut, as a JSON array of
 ``{"evidence": <turn numbers>, "category": <action type>}``.
 
-The prompt is told what the tutor did, through its ``{action}`` slot, which is
-filled from the gold labels:
+The prompt is told what the tutor did through its ``{action}`` slot, filled from the
+gold labels:
 
   scaffolding_present and rigor_present    "scaffold and push for rigor"
   scaffolding_present only                 "scaffold"
   rigor_present only                       "push for rigor"
 
-Every moment with either gold label is asked. A moment whose gold marks neither
-has no action to state and is not asked; nor is a moment with nothing after its
-cut point. Both are still written, so the output accounts for every excerpt.
+A moment is not asked if gold marks neither, or if nothing follows its cut. It is still
+written, so the output covers every excerpt.
 
-The action types are read from the prompt's ``### Scaffolding`` and ``### Rigor``
-sections, so each returned label is tagged with its family, and a label the
-prompt does not list is kept but flagged.
+Action types are read from the prompt's ``### Scaffolding`` and ``### Rigor`` sections.
+Each returned label is tagged with its family; one the prompt doesn't list is kept but
+flagged.
 
-The excerpt and model setup are shared with ``classify_excerpts``: by default
-20 dialogue turns before the cut through the moment's last row
-(``--context-turns full`` for the whole transcript), and ``--model`` resolved
-the same way (``v2`` block, ``v2.models``, or a ``benchmark_models`` arm).
+``--prompt-version`` defaults to the newest, and each record names the version, path and
+hash of its prompt. ``--model`` and ``--context-turns`` work as in
+``classify_excerpts``.
 
-Predictions go to ``<out-dir>/<model>/<prompt-version>/<width>/<split>.jsonl``:
-a prompt edit changes what the labels mean, so rounds made with different
-versions never share a file. Existing files are
-only replaced with ``--overwrite``. Only the ``dev`` split runs by default.
+Predictions go to ``<out-dir>/<model>/<prompt-version>/<width>/<split>.jsonl``. Existing
+files are replaced only with ``--overwrite``. Only the ``dev`` split runs by default.
 
 Usage::
 
@@ -138,7 +132,10 @@ def prompt_path(version: str) -> str:
 
 
 def load_prompt(version: str | None = None) -> ActionPrompt:
-    """Load one prompt version (default: the newest), naming the others if missing."""
+    """Load one prompt version (default: the newest).
+
+    If it's missing, the error lists the versions available.
+    """
     version = version or default_prompt_version()
     path = prompt_path(version)
     try:
@@ -160,8 +157,7 @@ def load_template(version: str | None = None) -> str:
 def prompt_sha256(template: str) -> str:
     """Hash of the template, recorded on every prediction.
 
-    Recorded beside the version, so an edit made inside a version directory
-    after a round ran still shows up as a different prompt.
+    Shows when a prompt was edited without changing its version.
     """
     return hashlib.sha256(template.encode("utf-8")).hexdigest()
 
@@ -169,10 +165,9 @@ def prompt_sha256(template: str) -> str:
 def parse_categories(template: str) -> dict[str, str]:
     """Return {action type: family} from the prompt's action-type sections.
 
-    Reads the backticked names opening each line under a ``### Scaffolding`` or
-    ``### Rigor`` heading. Raises if either family comes up empty, so a prompt
-    restructured in a way this reader misses fails before a batch is paid for
-    rather than flagging every label as unknown.
+    Reads the backticked name opening each line under ``### Scaffolding`` or ``###
+    Rigor``. Raises if either family is empty, so a restructured prompt fails before a
+    batch is paid for.
     """
     out: dict[str, str] = {}
     family = None
@@ -196,7 +191,7 @@ def parse_categories(template: str) -> dict[str, str]:
 
 
 def gold_presence(record: dict) -> tuple[bool, bool]:
-    """(scaffolding, rigor) from the gold labels: the human round's ``{action}``."""
+    """(scaffolding, rigor) from the gold labels."""
     labels = record.get("labels") or {}
     return bool(labels.get("scaffolding_present")), bool(labels.get("rigor_present"))
 
@@ -204,8 +199,8 @@ def gold_presence(record: dict) -> tuple[bool, bool]:
 def action_slot(record: dict, presence=gold_presence) -> str | None:
     """The ``{action}`` value, or None if `presence` marks neither.
 
-    `presence(record) -> (scaffolding, rigor)` says what the tutor did; it is
-    the gold labels unless a caller (the replay round) passes its own.
+    `presence(record) -> (scaffolding, rigor)` says what the tutor did. It defaults to
+    the gold labels; the replay round passes its own.
     """
     return ACTION_WORDING.get(presence(record))
 
@@ -239,8 +234,8 @@ def build_entries(
 ) -> tuple[list[dict], Counter]:
     """One batch entry per askable moment. Returns (entries, counts).
 
-    `presence` and `neither` default to the human round's gold-labelled
-    behaviour; the replay round passes the replay's predicted labels.
+    `presence` and `neither` default to the gold labels; the replay round passes the
+    replay's predicted ones.
     """
     from tutormoments.client import build_batch_entry
 
@@ -312,10 +307,9 @@ def _loads_list(text: str) -> list | None:
 def parse_actions(text: str, categories: dict[str, str]) -> tuple[dict, bool]:
     """Parse a classify_action response. Returns (fields, had_error).
 
-    ``actions`` is None when the response could not be parsed, distinct from
-    ``[]`` (parsed, no labels). Each action carries its ``family`` from the
-    prompt, or None for a label the prompt does not list; those labels are also
-    collected in ``unknown_categories``.
+    ``actions`` is None if the response couldn't be parsed, and ``[]`` if it held no
+    labels. Each action carries its ``family``, or None for a label the prompt doesn't
+    list; those are also collected in ``unknown_categories``.
     """
     items = _loads_list(text)
     if items is None:
@@ -343,7 +337,7 @@ def parse_actions(text: str, categories: dict[str, str]) -> tuple[dict, bool]:
 
 
 def needs_retry(result: dict | None) -> bool:
-    """Resend a taxonomy request that failed or whose reply doesn't parse."""
+    """Whether a taxonomy request failed or its reply doesn't parse."""
     if result is None or result.get("error"):
         return True
     return parse_actions(result.get("text", ""), {})[1]

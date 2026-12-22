@@ -1,13 +1,13 @@
 """Generates one student persona per moment and saves them for replays to read.
 
 Runs v1's trait generator on the dialogue up to the cut, with these changes:
-- no output token cap (v1 capped at 1024),
-- token usage is recorded,
-- the description is taken after the last `DESCRIPTION:` marker, not the first,
-- each dimension's raw output is kept.
 
-Personas are made once; reruns skip moments already in the file. See README.md,
-"Replays", for usage.
+- no output token cap (v1 capped at 1024)
+- token usage is recorded
+- the description is taken after the last `DESCRIPTION:` marker, not the first
+- each dimension's raw output is kept
+
+Reruns skip moments already in the file. See README.md, "Replays", for usage.
 """
 
 import argparse
@@ -35,8 +35,8 @@ DEFAULT_OUT = "outputs/v2_replays/student_traits.jsonl"
 class UsageRecordingAdapter:
     """Connects v1's `TraitGenerator` to the model client.
 
-    Like v1's adapter, but it sends no output token cap and adds up the token usage
-    of every call.
+    Unlike v1's adapter, it sends no output token cap and totals token usage across
+    calls.
     """
 
     def __init__(self, client, thinking: dict) -> None:
@@ -71,10 +71,9 @@ MARKER = "DESCRIPTION:"
 class LastMarkerTraitGenerator(TraitGenerator):
     """v1's trait generator, keeping the text after the last `DESCRIPTION:` marker.
 
-    The model sometimes writes the marker while planning, before its real answer.
-    v1 kept everything after the first marker, which could include that plan. Each
-    dimension's raw output is also saved, so it can be re-parsed without another
-    call.
+    The model sometimes writes the marker while planning, so v1, which kept everything
+    after the first one, could include the plan. Each dimension's raw output is saved
+    too, so it can be re-parsed without another call.
     """
 
     def __init__(self, model) -> None:
@@ -139,9 +138,8 @@ def load_traits(path: str = DEFAULT_OUT) -> dict[str, dict]:
 def persona_provenance(record: dict) -> dict:
     """What a replay records about the persona it used.
 
-    The persona text's sha256 rather than the personas file's: the file grows
-    as personas are added, so its hash would change under replays that used
-    the same persona.
+    Hashes the persona's text, not the personas file, whose hash changes whenever a
+    persona is added.
     """
     return {
         "sha256": hashlib.sha256(record["persona"].encode("utf-8")).hexdigest(),
@@ -158,8 +156,8 @@ def persona_builds(
 ) -> tuple[list[str], list[str]]:
     """``(other_build, no_build)``: moment IDs whose persona isn't from ``build_id``.
 
-    ``other_build`` names another build; ``no_build`` names none (made before
-    builds were recorded). Moments without a persona are left out.
+    ``other_build`` personas name another build; ``no_build`` ones name none. Moments
+    without a persona are left out.
     """
     other, unbuilt = [], []
     for moment_id in moment_ids:

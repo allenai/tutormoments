@@ -1,16 +1,14 @@
 """Which release build the v2 research code reads, and a record of what it read.
 
-The build is named by ``release.json`` beside this file: its ``build_id`` and the
-sha256 of its manifest. Moving research to a new build is a PR changing that
-file, so a commit always says which data it ran on. ``tutormoments-build release
-pull`` fetches the named build into ``temp/release/builds/<build_id>/``.
-``TUTORMOMENTS_V2_RELEASE`` points at another build folder instead, to try a
-build before its PR.
+``release.json``, beside this file, pins the build by its ``build_id`` and the sha256
+of its manifest. Changing builds means changing that file in a PR, so every commit
+says which data it ran on. ``tutormoments-build release pull`` fetches the pinned
+build into ``temp/release/builds/<build_id>/``. To try another build first, point
+``TUTORMOMENTS_V2_RELEASE`` at its folder.
 
-Every script stamps its outputs with ``provenance``: the build ID, whether it
-is the pinned one, and the sha256 of each input read. Files inside a build are
-checked against its manifest on the way, so an edited local copy can't pass
-as the release.
+Scripts stamp their outputs with ``provenance``: the build ID, whether it is the
+pinned one, and the sha256 of each input. Files inside a build are checked against
+its manifest, so an edited local copy can't pass as the release.
 """
 
 import hashlib
@@ -66,8 +64,7 @@ def _sha256(path: str) -> str:
 def _build_root(path: str) -> str | None:
     """The ``.../builds/<build_id>`` folder ``path`` sits in, if any.
 
-    Found by name rather than by a manifest, so a build that was never pulled
-    (or is half pulled) is still recognised as one.
+    Matched by folder name, so a missing or half-pulled build is still recognised.
     """
     parts = os.path.normpath(os.path.abspath(path)).split(os.sep)
     for i in range(len(parts) - 2, -1, -1):
@@ -100,10 +97,9 @@ def _load_manifest(root: str) -> dict:
 def provenance(paths, pointer_path: str = POINTER_PATH) -> dict:
     """``{"build_id", "pinned", "files": {path: sha256}}`` for the inputs read.
 
-    A file inside a build is keyed by its release path (``benchmark/dev.jsonl``)
-    and must match the build's manifest. A file outside any build (a research
-    input such as ``student_state.jsonl``) is keyed by the path as given.
-    Inputs from two different builds are refused: one output, one release.
+    A file inside a build is keyed by its release path (``benchmark/dev.jsonl``) and
+    must match the build's manifest. Any other file (e.g. ``student_state.jsonl``) is
+    keyed by the path given. Raises if the inputs come from two different builds.
     """
     build_id = None
     files: dict[str, str] = {}
@@ -158,8 +154,7 @@ def provenance(paths, pointer_path: str = POINTER_PATH) -> dict:
 def record_builds(records) -> list[str | None]:
     """The release builds ``records`` name, in first-seen order.
 
-    None stands for records that name no build (made before builds were
-    recorded, or from loose files).
+    None stands for records that name no build.
     """
     seen: dict[str | None, None] = {}
     for record in records:

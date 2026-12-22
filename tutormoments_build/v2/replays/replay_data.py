@@ -1,9 +1,8 @@
 """Loads the ground-truth moments that replays start from.
 
-Moments come from both splits of the release build and are found in its
-transcripts the same way `excerpts.py` finds them. Provider C moments also get
-the text of their session's slides, which the release carries as `problem_text`
-on each of the transcript's `problems`. See README.md, "Replays".
+Moments come from both splits of the release build and are located in its transcripts
+as `excerpts.py` does. Provider C moments also get their session's slide text, from
+`problem_text` on the transcript's `problems`. See README.md, "Replays".
 """
 
 import json
@@ -38,7 +37,7 @@ class ReplayMoment:
 
 
 def check_unique_ids(ground_truth: dict[str, list[dict]]) -> None:
-    """Stop if a `moment_id` appears in both splits.
+    """Raise if a `moment_id` appears in both splits.
 
     Replay files don't record the split, so a repeated ID would be ambiguous.
     """
@@ -58,9 +57,8 @@ def check_unique_ids(ground_truth: dict[str, list[dict]]) -> None:
 def load_slides(path: str = DEFAULT_SLIDES) -> dict[str, str]:
     """Slide text by `slide_id`, from the `problems` of provider C's transcripts.
 
-    A slide shown in several sessions is listed in each; the release says its
-    text is the same everywhere, and a disagreement stops the load. Slides
-    without a `problem_text` are left out.
+    A slide shown in several sessions is listed in each; raises if its text differs
+    between them. Slides without a `problem_text` are left out.
     """
     slides: dict[str, str] = {}
     with open(path, encoding="utf-8") as fh:
@@ -78,7 +76,7 @@ def load_slides(path: str = DEFAULT_SLIDES) -> dict[str, str]:
 
 
 def with_slide_text(moment_id: str, problems: list[dict], slides: dict) -> list:
-    """Add each slide's text to its problem. Stops if a slide has no text."""
+    """Add each slide's text to its problem. Raises if a slide has no text."""
     out = []
     for problem in problems:
         text = (slides.get(str(problem["slide_id"])) or "").strip()
@@ -186,10 +184,10 @@ def load_moments(
 
 
 def dialogue_prefix(moment: ReplayMoment) -> str:
-    """The transcript up to and including the cut turn, dialogue rows only.
+    """The transcript through the cut turn, dialogue rows only.
 
-    Personas are generated from this. Screen-activity and pause rows are left out,
-    as in v1.
+    Personas are generated from this. As in v1, it leaves out screen activity and
+    pauses.
     """
     return "\n".join(
         excerpts.format_row(row)

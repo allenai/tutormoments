@@ -1,30 +1,27 @@
 """Decompose adjudicators' situation descriptions into atomic facets about the student.
 
-Each adjudicator writes a ``situation.why`` account of the moment before the
-cut. Per moment those accounts are merged into one situation description:
+Each adjudicator describes the moment before the cut in ``situation.why``. Those
+accounts are first merged into one description per moment:
 
-  one adjudicator             their account as written
-  two, very similar           the longer account (length ties broken at random)
-  two, different              both accounts, concatenated in the order saved
+  one adjudicator      their account as written
+  two, very similar    the longer account (random if the lengths tie)
+  two, different       both accounts, in the order saved
 
-"Very similar" means a ``difflib`` ratio of at least ``SIMILARITY_THRESHOLD``.
-Each record stores the ratio, so another cutoff can be assessed without
-re-running.
+"Very similar" means a ``difflib`` ratio of at least ``SIMILARITY_THRESHOLD``. The
+ratio is stored on each record, so other cutoffs can be assessed without a rerun.
 
-The merged description fills ``prompts/v2/student_state.md``, which asks
-for a JSON array of standalone facets describing the student's state, behaviour
-and actions. The array is parsed with the ground-truth pipeline's lenient facet
-parser (``tutormoments.scoring._parse_decomposed``).
+The description then fills ``prompts/v2/student_state.md``, which asks for a JSON
+array of standalone facets describing the student's state, behaviour and actions.
+The reply is parsed with ``tutormoments.scoring._parse_decomposed``.
 
-Only ground-truth moments are decomposed. Output is
-``data/ground_truth/student_state.jsonl``: one record per ground-truth moment, in
-ground-truth order. Readers join on ``moment_id``, which is unique across splits;
-``split`` is kept for reference only. Moments no adjudicator described are still
-written (``facets`` None, ``skipped`` giving the reason), so every moment joins.
+Output is ``data/ground_truth/student_state.jsonl``: one record per ground-truth
+moment, in ground-truth order. Join on ``moment_id``, which is unique across splits.
+Moments no adjudicator described are still written, with ``facets`` None and the
+reason in ``skipped``.
 
-``--model`` defaults to ``claude-opus-5-5`` and must be configured as for
-``classify_excerpts`` (``v2`` block, ``v2.models``, or a ``benchmark_models``
-arm); its provider-native reasoning parameters come from that entry.
+``--model`` defaults to ``claude-opus-5-5``. Its reasoning parameters come from the
+config, as in ``classify_excerpts``: the ``v2`` block, ``v2.models``, or a
+``benchmark_models`` arm.
 
 Usage::
 
@@ -114,12 +111,11 @@ def load_adjudicator_descriptions(
     excluded_path: str = DEFAULT_EXCLUDED_ANNOTATORS,
     labels_path: str = DEFAULT_ANNOTATOR_LABELS,
 ) -> dict[str, list[dict]]:
-    """Return {moment_id: [{"adjudicator": label, "text": why}, ...]}.
+    """Return {moment_id: [{"adjudicator": label, "text": why}, ...]}, in save order.
 
-    Each adjudicator's final ``situation.why``, in save order. Staff and
-    superseded re-saves are dropped as in the ground-truth build; adjudicators
-    who discarded the moment or left the field blank contribute nothing.
-    Adjudicators are identified only by their de-identified label.
+    Staff and superseded saves are dropped, as in the ground-truth build. Adjudicators
+    who threw the moment out or left the field blank are left out. Labels are
+    de-identified.
     """
     excluded = load_excluded_annotators(excluded_path)
     labels = load_annotator_labels(labels_path)
@@ -174,15 +170,16 @@ def similarity(a: str, b: str) -> float:
 
 
 def merge_descriptions(moment_id: str, candidates: list[dict]) -> dict:
-    """One situation description from a moment's adjudicator accounts.
+    """Merge a moment's adjudicator accounts into one situation description.
 
-    Returns ``situation`` (the text sent to the model), ``method`` (``single``,
-    ``longer`` or ``concatenated``), ``similarity`` (the lowest pairwise ratio;
-    None for a single account) and ``adjudicators`` (whose accounts the text
-    holds, in order).
+    Returns:
+      situation     the text sent to the model
+      method        ``single``, ``longer`` or ``concatenated``
+      similarity    the lowest pairwise ratio; None for a single account
+      adjudicators  whose accounts the text holds, in order
 
-    The longer account is used only if every pair is similar, so this works
-    for more than two adjudicators (the data has at most two).
+    The longer account is used only if every pair is similar, so this also works for
+    more than two adjudicators.
     """
     if len(candidates) == 1:
         only = candidates[0]
@@ -224,9 +221,8 @@ def merge_descriptions(moment_id: str, candidates: list[dict]) -> dict:
 def fill(template: str, situation: str) -> str:
     """Substitute ``{situation}`` into the template.
 
-    A single substitution pass, so braces in an adjudicator's text are never
-    read as slots. Any other slot in the template raises instead of reaching
-    the model unfilled.
+    Raises if the template has any other slot. Substitution is a single pass, so braces
+    in an adjudicator's text are never read as slots.
     """
     unfilled = [name for name in PLACEHOLDER.findall(template) if name != "situation"]
     if unfilled:
@@ -251,9 +247,8 @@ def build_entries(merged: dict[str, dict], template: str) -> list[dict]:
 def parse_facets(text: str) -> tuple[list[str] | None, bool]:
     """Parse a response into facet strings. Returns (facets, had_error).
 
-    ``facets`` is None if the response couldn't be parsed. That differs from
-    ``[]``, which the prompt asks for when the description says nothing about
-    the student.
+    ``facets`` is None if the response couldn't be parsed, and ``[]`` if the description
+    says nothing about the student.
     """
     from tutormoments.scoring import _parse_decomposed
 

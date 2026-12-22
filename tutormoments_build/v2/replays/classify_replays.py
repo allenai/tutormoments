@@ -41,8 +41,8 @@ run_with_retries = C.run_with_retries
 def scorer_spec(model: str | None = None, config_path=None) -> C.V2Spec:
     """The scorer's settings: `v2_replay.scorer`, or an override `model`.
 
-    An override is looked up as `classify_excerpts --model` looks it up, and uses
-    only its own config entry; nothing is taken from the default scorer.
+    An override is looked up as `classify_excerpts --model` does and uses only its own
+    config entry, nothing from the default scorer.
     """
     from tutormoments.config import load_config
 
@@ -85,7 +85,7 @@ def action_result(record: dict, raw: dict) -> dict | None:
 
 
 def route(action: dict | None) -> tuple[bool, str | None]:
-    """Whether a replay goes to stage 2, and if not, why. Returns (routed, reason)."""
+    """Whether a replay goes to stage 2, and if not, why."""
     if action is None:
         return False, "not classified: no post-cut content"
     if action["scaffolding"] is None:
@@ -109,8 +109,8 @@ def predicted_presence(actions: dict[str, dict | None]):
 def check_fillable(records: list[dict], prompts: C.PromptSet) -> None:
     """Fail before stage 1 if any replay couldn't be given the stage-2 prompt.
 
-    We only know which replays go to stage 2 after stage 1 is paid for, so every
-    replay is checked as if it would.
+    Which replays reach stage 2 is known only after stage 1 is paid for, so all of them
+    are checked.
     """
     template = prompts.templates["over_scaffolding"]
     for record in records:
