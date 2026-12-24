@@ -60,6 +60,30 @@ NATIVE_THINKING_KEYS = {
 }
 
 
+class ServedModelError(RuntimeError):
+    """The provider answered with a different model than the one requested.
+
+    Providers may route a retired id to its successor without an error. The
+    result would be recorded under the requested model's name, so the client
+    refuses it, and never retries it.
+    """
+
+
+# What a provider may append to an undated id when it names the snapshot that
+# answered: -20251001, -2026-04-23, -0813. A shorter number is a different
+# model (claude-opus-5 is not claude-opus-5-5).
+_SNAPSHOT_SUFFIX = re.compile(r"-(\d{4}-\d{2}-\d{2}|\d{8}|\d{4}|\d{3})$")
+
+
+def served_model_matches(requested: str, served: str) -> bool:
+    """Whether ``served`` is ``requested`` or a dated snapshot of it.
+
+    Case and any path prefix (``models/``, ``deepseek-ai/``) are ignored.
+    """
+    want, got = (m.lower().rsplit("/", 1)[-1] for m in (requested, served))
+    return got == want or _SNAPSHOT_SUFFIX.sub("", got) == want
+
+
 class ThinkingConfigError(ValueError):
     """A thinking condition that cannot be honored or expressed."""
 

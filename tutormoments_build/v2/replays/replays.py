@@ -47,6 +47,8 @@ DEFAULT_STUDENT_PROMPT = replay_prompts.CONSISTENT
 # Provider A has no session information, so its context is empty.
 NO_CONTEXT = ""
 EMPTY_TURN = "..."
+# Times a turn is asked for before a blank reply is recorded as EMPTY_TURN.
+BLANK_REPLY_ATTEMPTS = 3
 
 
 # ===========================================================================
@@ -206,6 +208,12 @@ def next_turn_number(moment: replay_data.ReplayMoment) -> int:
 # ===========================================================================
 
 
+def is_blank(raw: str) -> bool:
+    """Whether a reply says nothing: no text, and no token ending the replay."""
+    text, ended, problem_change = parse_tutor_tokens(raw)
+    return not (split_messages(text) or ended or problem_change)
+
+
 def replay(
     moment: replay_data.ReplayMoment,
     *,
@@ -224,8 +232,10 @@ def replay(
     """Run one replay and return its generated rows, calls, usage and how it ended.
 
     The tutor speaks first, then they alternate until there are `turns` tutor turns, or
-    the tutor sends `[END]` or `[PROBLEM_CHANGE]`. An empty reply is recorded as "...",
-    as in v1.
+    the tutor sends `[END]` or `[PROBLEM_CHANGE]`. A blank reply is asked for again, up to
+    `BLANK_REPLY_ATTEMPTS` times in all; if the last is blank too, the turn is recorded
+    as "...". `calls` has one entry per turn, with any earlier blank attempts under
+    `blank_attempts`; `usage` counts every attempt.
 
     What each student needs:
 
@@ -320,6 +330,26 @@ def replay(
         calls.append({"role": role, "text": response.text or "", "usage": call_usage})
         return response.text or ""
 
+    def ask(role, *args):
+        """`call`, repeated while the reply is blank."""
+        blanks = []
+        while True:
+            raw = call(role, *args)
+            if not is_blank(raw) or len(blanks) + 1 == BLANK_REPLY_ATTEMPTS:
+                break
+            blanks.append(calls.pop())
+            logger.warning(
+                "%s: blank %s reply (attempt %d/%d, finish reason %s)",
+                moment.moment_id,
+                role,
+                len(blanks),
+                BLANK_REPLY_ATTEMPTS,
+                blanks[-1]["usage"].get("finish_reason"),
+            )
+        if blanks:
+            calls[-1]["blank_attempts"] = blanks
+        return raw
+
     def append(role, messages):
         nonlocal extra, number
         for message in messages:
@@ -330,7 +360,7 @@ def replay(
 
     ended_via = "TURNS"
     for tutor_turn in range(1, turns + 1):
-        raw = call("tutor", tutor_client, tutor_thinking, tutor_prompts, tutor_system)
+        raw = ask("tutor", tutor_client, tutor_thinking, tutor_prompts, tutor_system)
         text, ended, problem_change = parse_tutor_tokens(raw)
         messages = split_messages(text)
         if not messages and not (ended or problem_change):
@@ -341,7 +371,7 @@ def replay(
             break
         if tutor_turn == turns:
             break
-        raw = call(
+        raw = ask(
             "student", student_client, student_thinking, student_prompts, student_system
         )
         if student_mode == replay_prompts.FINETUNED:
@@ -611,7 +641,8 @@ def build_parser() -> argparse.ArgumentParser:
         type=int,
         default=None,
         metavar="N",
-        help="A seeded random N of the pending moments",
+        help="A seeded random N of all moments. Rerunning finishes the same N; a "
+        "larger N may not contain a smaller one",
     )
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--concurrency", type=int, default=4, metavar="N")
@@ -740,9 +771,14 @@ def main(argv: list[str] | None = None) -> int:
             print(record["excerpts"][excerpts.FULL_KEY]["excerpt"])
             continue
 
-        todo = jsonl_runs.pending(moments, path, args.overwrite)
+        chosen = moments
         if args.sample is not None:
-            todo = random.Random(args.seed).sample(todo, min(args.sample, len(todo)))
+            # Drawn before finished moments are skipped, so a rerun completes
+            # the same sample.
+            chosen = random.Random(args.seed).sample(
+                moments, min(args.sample, len(moments))
+            )
+        todo = jsonl_runs.pending(chosen, path, args.overwrite)
         if args.limit is not None:
             todo = todo[: args.limit]
         if multi and consistent:

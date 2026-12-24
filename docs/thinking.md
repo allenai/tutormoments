@@ -135,7 +135,7 @@ Provider notes:
   describes `minimal` as using as few thinking tokens as possible, not as
   off: on 3.6 Flash (2026-09-30) a smoke ping produced zero thinking tokens,
   so smoke treats `minimal` like budget `-1` (zero thinking is a WARN, not a
-  FAIL). Any other level is expected to produce thinking. Gemini 4 Argon
+  FAIL). Any other level is expected to produce thinking. Gemini 4 Carbon
   accepts `low`/`medium`/`high` (default `medium`); its arm uses `high`.
 - The OpenAI o-series exposes only a depth knob (`reasoning`), never an off
   switch.
@@ -171,6 +171,15 @@ routes by name prefix, but runs unpriced. Model ids match exact-first, then
 longest prefix, case-insensitively, so a dated point release resolves to its
 base entry. Then verify the arm with `tutormoments smoke` before
 benchmarking.
+
+## Rerouted models
+
+A provider can retire a model id and answer it with the successor, without an
+error: since 2026-12-15 Google serves `gemini-4-carbon` to requests for
+`gemini-4-argon`. The client records the model each response names as
+`served_model` in the usage dict, and raises `ServedModelError` when it isn't
+the requested model or a dated snapshot of it. The error is not retried and
+stops the run. For a batch it is raised once the results are back.
 
 ## Verifying a new or changed condition
 

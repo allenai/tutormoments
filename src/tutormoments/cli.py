@@ -227,6 +227,7 @@ from tutormoments.logging_setup import (
     per_run_log_file,
     setup_logging,
 )
+from tutormoments.models import ServedModelError
 from tutormoments.moments import (
     DatasetNotFoundError,
     load_manifest,
@@ -424,6 +425,8 @@ def _classify_run_taxonomy(run_dir, annotations, scenarios, *, tutor, mode):
             model=tutor,
             mode=mode,
         )
+    except ServedModelError:
+        raise
     except Exception as e:  # best-effort: never fail the run on taxonomy
         logger.warning("Taxonomy classification failed (run metrics unaffected): %s", e)
         return {"error": str(e)}
@@ -757,6 +760,10 @@ def run_cell(
                         idx, sid, resume_sid = fut_to_idx[fut]
                         try:
                             transcript = fut.result()
+                        except ServedModelError:
+                            # Every remaining moment would be rerouted too.
+                            pool.shutdown(wait=False, cancel_futures=True)
+                            raise
                         except Exception as e:  # noqa: BLE001 -- per-moment isolation
                             outcome[idx] = ("err", e)
                             continue
@@ -855,6 +862,8 @@ def run_cell(
                     annotations_by_sid = scoring.score_batch(
                         [(s, t) for s, t, _ in to_score]
                     )
+                except ServedModelError:
+                    raise
                 except Exception as e:
                     # A pooled batch failure fails all pooled moments this trial.
                     annotations_by_sid = {}

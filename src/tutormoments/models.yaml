@@ -45,7 +45,7 @@
 
 # Bumped whenever any pricing entry changes; run summaries record it so a
 # published cost stays interpretable after later rate updates.
-pricing_version: "2026-10-14"
+pricing_version: "2026-12-23"
 
 models:
   # --- Anthropic ---
@@ -107,6 +107,17 @@ models:
       batch_multiplier: 0.5
       as_of: "2026-10-01"
       source: https://platform.claude.com/docs/en/about-claude/pricing
+  claude-fable-5-2:
+    provider: anthropic
+    # Cache reads bill at 0.025x input on this model (not the usual 0.1x).
+    pricing:
+      input: 8.00
+      output: 40.00
+      cache_read: 0.20
+      cache_write: 10.00
+      batch_multiplier: 0.5
+      as_of: "2026-12-23"
+      source: https://platform.claude.com/docs/en/models/fable-5-2/overview
   claude-sonnet-5-5:
     provider: anthropic
     pricing:
@@ -232,9 +243,11 @@ models:
       batch_multiplier: 0.5
       as_of: "2026-09-30"
       source: https://ai.google.dev/gemini-api/docs/pricing
-  # Introductory rates, billed through 2026-11-30; Google doubles every rate
-  # (input 4.00, output 20.00, cache_read 0.20) from 2026-12-01. Re-price
-  # then, with a pricing_version bump. Implicit caching only (prompts of
+  # Retired: since 2026-12-15 Google routes this id to gemini-4-carbon, which
+  # the client refuses (ServedModelError). Kept so existing results stay
+  # priced. These are the introductory rates, billed through 2026-11-30; runs
+  # made 2026-12-01 to 12-14 were billed at double (input 4.00, output 20.00,
+  # cache_read 0.20). Implicit caching only (prompts of
   # 4,096+ tokens); no storage charge applies to implicit hits. No >200k
   # tier is listed. The batch API rejects max_output_tokens above 32,768
   # ("decoding continuation is not supported for batch"), hence the
@@ -249,6 +262,31 @@ models:
       cache_write: 0
       batch_multiplier: 0.5
       as_of: "2026-10-14"
+      source: https://ai.google.dev/gemini-api/docs/pricing
+  # Implicit caching only. Google documents 32,768 output tokens as the limit
+  # for non-streaming calls on this model (streaming allows 65,536), hence the
+  # batch cap.
+  gemini-4-carbon:
+    provider: gemini
+    batch_max_output_cap: 32768
+    pricing:
+      input: 4.00
+      output: 20.00
+      cache_read: 0.20
+      cache_write: 0
+      batch_multiplier: 0.5
+      as_of: "2026-12-23"
+      source: https://ai.google.dev/gemini-api/docs/pricing
+  # Implicit caching only.
+  gemini-4-hydrogen:
+    provider: gemini
+    pricing:
+      input: 1.50
+      output: 7.50
+      cache_read: 0.075
+      cache_write: 0
+      batch_multiplier: 0.5
+      as_of: "2026-12-23"
       source: https://ai.google.dev/gemini-api/docs/pricing
 
   # --- OpenAI ---
@@ -320,6 +358,30 @@ models:
       batch_multiplier: 0.5
       as_of: "2026-10-01"
       source: https://developers.openai.com/api/docs/pricing
+  # Same cache behaviour and <=272k-input tier as the GPT-6 entries above. The
+  # cache_write rate is the 30-minute write.
+  gpt-6.3-astra:
+    provider: openai
+    explicit_prompt_cache: true
+    pricing:
+      input: 8.00
+      output: 40.00
+      cache_read: 0.40
+      cache_write: 10.00
+      batch_multiplier: 0.5
+      as_of: "2026-12-23"
+      source: https://developers.openai.com/api/docs/models/gpt-6.3-astra
+  gpt-6.1-terra:
+    provider: openai
+    explicit_prompt_cache: true
+    pricing:
+      input: 1.00
+      output: 5.00
+      cache_read: 0.05
+      cache_write: 1.25
+      batch_multiplier: 0.5
+      as_of: "2026-12-23"
+      source: https://developers.openai.com/api/docs/models/gpt-6.1-terra
   # Promotional rates: OpenAI's pricing page says they hold "at least through
   # November 21, 2026", with no rate stated after that; recheck the page before
   # costing runs made after that date. <=272k-input tier; larger prompts bill
@@ -377,6 +439,29 @@ models:
       batch_multiplier: 1.0
       as_of: "2026-09-28"
       source: https://www.together.ai/pricing
+
+  # batch_multiplier is 1.0 on both: the client has no Together batch path.
+  # Together serves this snapshot at FP4.
+  deepseek-ai/DeepSeek-V4.1-Flash-1214:
+    provider: together
+    pricing:
+      input: 0.24
+      output: 0.96
+      cache_read: 0.0048
+      cache_write: 0
+      batch_multiplier: 1.0
+      as_of: "2026-12-23"
+      source: https://docs.together.ai/docs/serverless/models
+  moonshotai/Kimi-K3.1-Pro:
+    provider: together
+    pricing:
+      input: 2.00
+      output: 10.00
+      cache_read: 0.20
+      cache_write: 0
+      batch_multiplier: 1.0
+      as_of: "2026-12-23"
+      source: https://docs.together.ai/docs/serverless/models
 
   # --- Meta ---
   # Meta Model API (Standard mode -- Muse Wonder has no Contributor-mode

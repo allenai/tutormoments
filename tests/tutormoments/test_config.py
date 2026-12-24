@@ -61,7 +61,7 @@ def test_packaged_default_config_parses_and_has_expected_roster():
         "gemini-3.5-flash",
         "gemini-3.8-flash",
         "gemini-3.6-flash",
-        "gemini-4-argon",
+        "gemini-4-carbon",
         "gpt-5.4-mini-2026-03-17",
         "gpt-5.5-2026-04-23",
         "gpt-5.5-2026-04-23-none",
@@ -69,6 +69,12 @@ def test_packaged_default_config_parses_and_has_expected_roster():
         "gpt-6-sol-none",
         "gpt-6-luna-none",
         "deepseek-v4-pro-0813",
+        "claude-fable-5-2-max",
+        "gemini-4-hydrogen-low",
+        "gpt-6.3-astra-xhigh",
+        "gpt-6.1-terra-none",
+        "deepseek-v4.1-flash-1214",
+        "kimi-k3.1-pro",
         "muse-wonder-1.0",
     }
     assert cfg["benchmark_models"]["claude-opus-4-8"] == {

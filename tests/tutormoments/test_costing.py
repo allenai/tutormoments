@@ -39,6 +39,7 @@ ROSTER = [
     "gemini-3.6-flash",
     "gemini-3.8-flash",
     "gemini-4-argon",
+    "gemini-4-carbon",
     "gpt-5.4-mini-2026-03-17",
     "gpt-5.5-2026-04-23",
     "gpt-6-astra",
@@ -46,6 +47,12 @@ ROSTER = [
     "gpt-6-luna",
     "deepseek-ai/DeepSeek-V4-Pro",
     "deepseek-ai/DeepSeek-V4-Pro-0813",
+    "claude-fable-5-2",
+    "gemini-4-hydrogen",
+    "gpt-6.3-astra",
+    "gpt-6.1-terra",
+    "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "moonshotai/Kimi-K3.1-Pro",
     "muse-wonder-1.0",
 ]
 

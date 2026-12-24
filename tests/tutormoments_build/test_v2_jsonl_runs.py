@@ -78,3 +78,23 @@ def test_nothing_to_do_is_not_a_mismatch(tmp_path):
     assert (
         jsonl_runs.run(_moments("a"), path, _work(None), release=_release("b1")) == []
     )
+
+
+def test_a_rerouted_model_stops_the_run(tmp_path):
+    from types import SimpleNamespace
+
+    import pytest
+
+    from tutormoments.models import ServedModelError
+    from tutormoments_build.v2.common import jsonl_runs
+
+    calls = []
+
+    def work(moment):
+        calls.append(moment.moment_id)
+        raise ServedModelError("rerouted")
+
+    moments = [SimpleNamespace(moment_id=str(i)) for i in range(50)]
+    with pytest.raises(ServedModelError):
+        jsonl_runs.run(moments, str(tmp_path / "out.jsonl"), work, concurrency=1)
+    assert len(calls) < len(moments)

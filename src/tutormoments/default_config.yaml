@@ -33,6 +33,8 @@ benchmark_models:
   # runs it with thinking off, keeping effort low (the default is medium).
   claude-opus-5-5:         { model: claude-opus-5-5, thinking: { type: adaptive }, effort: high, condition: high }
   claude-fable-5-1:        { model: claude-fable-5-1, thinking: { type: adaptive }, effort: high, condition: high }
+  # Fable 5.2 always thinks too; max is its top effort level.
+  claude-fable-5-2-max:    { model: claude-fable-5-2, thinking: { type: adaptive }, effort: max, condition: max }
   claude-sonnet-5-5:       { model: claude-sonnet-5-5, thinking: { type: adaptive }, effort: low, condition: low }
   claude-haiku-5-5-none:   { model: claude-haiku-5-5, thinking: { type: disabled }, effort: low, condition: none }
   # Gemini 2.5 Pro / 3.5 Flash run model-paced thinking (thinking_budget -1).
@@ -43,8 +45,11 @@ benchmark_models:
   # Flash is the newest Flash that still accepts minimal. See docs/thinking.md.
   gemini-3.8-flash:        { model: gemini-3.8-flash, include_thoughts: true, thinking_level: high, condition: high }
   gemini-3.6-flash:        { model: gemini-3.6-flash, include_thoughts: true, thinking_level: minimal, condition: minimal }
-  # Gemini 4 Argon accepts low/medium/high (default medium); no off level.
-  gemini-4-argon:          { model: gemini-4-argon, include_thoughts: true, thinking_level: high, condition: high }
+  # Gemini 4 Carbon accepts low/medium/high (default medium); no off level.
+  gemini-4-carbon:         { model: gemini-4-carbon, include_thoughts: true, thinking_level: high, condition: high }
+  # Gemini 4 Hydrogen accepts low/medium/high/xhigh (default high); no off
+  # level, so low is its lowest.
+  gemini-4-hydrogen-low:   { model: gemini-4-hydrogen, include_thoughts: true, thinking_level: low, condition: low }
   gpt-5.4-mini-2026-03-17: { model: gpt-5.4-mini-2026-03-17, reasoning: high, condition: high }
   gpt-5.5-2026-04-23:      { model: gpt-5.5-2026-04-23, reasoning: high, condition: high }
   # Same model with reasoning off (reasoning_effort=none); smoke asserts zero
@@ -56,10 +61,19 @@ benchmark_models:
   gpt-6-astra:             { model: gpt-6-astra, reasoning: high, condition: high }
   gpt-6-sol-none:          { model: gpt-6-sol, reasoning: none, condition: none }
   gpt-6-luna-none:         { model: gpt-6-luna, reasoning: none, condition: none }
+  # GPT-6.3 Astra accepts low..xhigh on Chat Completions, with no off level
+  # (its docs also list max, which is a 400 there); GPT-6.1 Terra accepts
+  # none..max.
+  gpt-6.3-astra-xhigh:     { model: gpt-6.3-astra, reasoning: xhigh, condition: xhigh }
+  gpt-6.1-terra-none:      { model: gpt-6.1-terra, reasoning: none, condition: none }
   # DeepSeek-V4-Pro-0813 (thinking on by default) at Together's documented
   # top effort tier. Replaces the DeepSeek-V4-Pro arm, which Together no
   # longer serves serverless. See docs/thinking.md for observed behaviour.
   deepseek-v4-pro-0813:    { model: deepseek-ai/DeepSeek-V4-Pro-0813, reasoning_effort: max, condition: max }
+  # Both accept low/high/max. Kimi K3.1 Pro always reasons; DeepSeek V4.1
+  # Flash reasons by default.
+  deepseek-v4.1-flash-1214: { model: deepseek-ai/DeepSeek-V4.1-Flash-1214, reasoning_effort: max, condition: max }
+  kimi-k3.1-pro:           { model: moonshotai/Kimi-K3.1-Pro, reasoning_effort: max, condition: max }
   # Muse Wonder (Meta Model API). It always reasons: reasoning_effort none is
   # a 400, and an omitted effort runs at a model-chosen level, so it is
   # always stated. Levels run minimal..max.
@@ -125,7 +139,7 @@ v2:
 # v2 replays (dev-only `python -m tutormoments_build.v2.replays.replays` and
 # `...v2.replays.traits` / `...v2.replays.classify_replays`). The tutor is a `benchmark_models`
 # arm at that arm's own parameters; these blocks are the other roles.
-#   student -- the simulated student. Argon has no thinking-off level; low is
+#   student -- the simulated student. Carbon has no thinking-off level; low is
 #              its lowest.
 #   scorer  -- classifies the tutor's post-cut action. Opus 5.5 at the
 #              settings of the `v2:` block above (its classify_excerpts runs),
@@ -138,9 +152,9 @@ v2:
 # sent.
 v2_replay:
   poll_interval: 60
-  student: { model: gemini-4-argon, include_thoughts: true, thinking_level: low }
+  student: { model: gemini-4-carbon, include_thoughts: true, thinking_level: low }
   scorer:  { model: claude-opus-5-5, thinking: { type: adaptive }, effort: high }
-  traits:  { model: gemini-4-argon, include_thoughts: true, thinking_level: high }
+  traits:  { model: gemini-4-carbon, include_thoughts: true, thinking_level: high }
 
 # Ground-truth build phase (dev-only `tutormoments dataset build-ground-truth`).
 # The paper's ground truth was built on opus-4-8 with adaptive (model-paced)

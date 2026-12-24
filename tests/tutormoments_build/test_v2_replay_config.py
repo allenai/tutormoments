@@ -9,7 +9,7 @@ from tutormoments_build.v2.replays import replay_config as RC
 # are run or scored, so it should only happen on purpose.
 EXPECTED = {
     "student": (
-        "gemini-4-argon",
+        "gemini-4-carbon",
         "gemini",
         {"include_thoughts": True, "thinking_level": "low"},
     ),
@@ -19,7 +19,7 @@ EXPECTED = {
         {"thinking": {"type": "adaptive"}, "effort": "high"},
     ),
     "traits": (
-        "gemini-4-argon",
+        "gemini-4-carbon",
         "gemini",
         {"include_thoughts": True, "thinking_level": "high"},
     ),
@@ -51,7 +51,7 @@ def _patch(monkeypatch, config):
 def test_a_cross_vendor_knob_is_refused(monkeypatch):
     _patch(
         monkeypatch,
-        {"v2_replay": {"student": {"model": "gemini-4-argon", "effort": "high"}}},
+        {"v2_replay": {"student": {"model": "gemini-4-carbon", "effort": "high"}}},
     )
     with pytest.raises(ThinkingConfigError, match="v2_replay.student.*unknown key"):
         RC.role_spec("student")
@@ -63,7 +63,7 @@ def test_a_malformed_condition_is_refused(monkeypatch):
     Whether a model accepts a given level is checked live by `tutormoments smoke`
     (see docs/thinking.md).
     """
-    entry = {"model": "gemini-4-argon", "thinking_level": "low", "thinking_budget": 0}
+    entry = {"model": "gemini-4-carbon", "thinking_level": "low", "thinking_budget": 0}
     _patch(monkeypatch, {"v2_replay": {"scorer": entry}})
     with pytest.raises(ThinkingConfigError, match="v2_replay.scorer"):
         RC.role_spec("scorer")

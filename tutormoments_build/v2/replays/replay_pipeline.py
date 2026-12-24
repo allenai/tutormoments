@@ -27,7 +27,7 @@ Usage:
     python -m tutormoments_build.v2.replays.replay_pipeline --tutor gpt-6-astra --tutor-prompt plain --turns 3 --dry-run
     python -m tutormoments_build.v2.replays.replay_pipeline --tutor gpt-6-astra --tutor-prompt plain --turns 3
     python -m tutormoments_build.v2.replays.replay_pipeline \\
-        --tutor gemini-4-argon gpt-6-astra claude-sonnet-5-5 \\
+        --tutor gemini-4-carbon gpt-6-astra claude-sonnet-5-5 \\
         --tutor-prompt plain scaffolding_rigor --turns 3
 """
 

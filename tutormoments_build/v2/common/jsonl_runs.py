@@ -3,7 +3,8 @@
 Used by the persona and replay scripts. Each record is written as soon as it's made,
 so an interrupted run loses only the moments in progress. A rerun skips moments
 already in the file. A moment that raises is logged and left out, so the next run
-retries it.
+retries it. A `ServedModelError` (the provider answered with another model) stops the
+run instead.
 
 With `overwrite`, new records go to `<path>.partial`, which replaces the file only if
 every moment succeeds.
@@ -19,6 +20,7 @@ import os
 import threading
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
+from tutormoments.models import ServedModelError
 from tutormoments_build.v2.common import release_data
 
 logger = logging.getLogger("tutormoments_build.v2.common.jsonl_runs")
@@ -102,6 +104,10 @@ def run(
                 moment_id = futures[future].moment_id
                 try:
                     record = future.result()
+                except ServedModelError:
+                    # Every remaining moment would be rerouted too.
+                    pool.shutdown(wait=False, cancel_futures=True)
+                    raise
                 except Exception as error:
                     failed.append(moment_id)
                     logger.error("%s failed: %s", moment_id, error)

@@ -67,8 +67,8 @@ EXPECTED_ARM_WIRE = {
         {"include_thoughts": True, "thinking_level": "minimal"},
         None,
     ),
-    "gemini-4-argon": (
-        "gemini-4-argon",
+    "gemini-4-carbon": (
+        "gemini-4-carbon",
         None,
         None,
         {"include_thoughts": True, "thinking_level": "high"},
@@ -88,6 +88,25 @@ EXPECTED_ARM_WIRE = {
         None,
         "max",
     ),
+    "claude-fable-5-2-max": ("claude-fable-5-2", ADAPTIVE, "max", None, None),
+    "gemini-4-hydrogen-low": (
+        "gemini-4-hydrogen",
+        None,
+        None,
+        {"include_thoughts": True, "thinking_level": "low"},
+        None,
+    ),
+    "gpt-6.3-astra-xhigh": ("gpt-6.3-astra", None, None, None, "xhigh"),
+    "gpt-6.1-terra-none": ("gpt-6.1-terra", None, None, None, "none"),
+    "deepseek-v4.1-flash-1214": (
+        "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+        None,
+        None,
+        None,
+        None,
+        "max",
+    ),
+    "kimi-k3.1-pro": ("moonshotai/Kimi-K3.1-Pro", None, None, None, None, "max"),
     "muse-wonder-1.0": ("muse-wonder-1.0", None, None, None, None, None, "high"),
 }
 

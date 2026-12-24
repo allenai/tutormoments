@@ -21,10 +21,10 @@ def write(path, moment_ids):
 
 
 def test_plan_paths_follow_each_scripts_naming():
-    (run,) = replay_pipeline.plan(["gemini-4-argon"], ["plain"], 3)
+    (run,) = replay_pipeline.plan(["gemini-4-carbon"], ["plain"], 3)
     assert run.replays == (
-        f"outputs/v2_replays/gemini-4-argon/plain_v{TUTOR_VERSION}/n3/"
-        f"student-gemini-4-argon_sp{STUDENT_VERSION}.jsonl"
+        f"outputs/v2_replays/gemini-4-carbon/plain_v{TUTOR_VERSION}/n3/"
+        f"student-gemini-4-carbon_sp{STUDENT_VERSION}.jsonl"
     )
     assert run.classification.startswith(run.replays[: -len(".jsonl")] + "__scorer-")
     assert run.taxonomy.startswith(run.classification[: -len(".jsonl")] + "__taxonomy-")
@@ -32,10 +32,10 @@ def test_plan_paths_follow_each_scripts_naming():
 
 def test_plan_names_the_consistent_students_own_files():
     (run,) = replay_pipeline.plan(
-        ["gemini-4-argon"], ["plain"], 3, student_prompt="consistent"
+        ["gemini-4-carbon"], ["plain"], 3, student_prompt="consistent"
     )
     assert run.replays.endswith(
-        f"/student-gemini-4-argon_consistent_sp{STUDENT_VERSION}.jsonl"
+        f"/student-gemini-4-carbon_consistent_sp{STUDENT_VERSION}.jsonl"
     )
     assert run.taxonomy.startswith(run.replays[: -len(".jsonl")] + "__scorer-")
 
@@ -52,11 +52,11 @@ def test_pipeline_and_replays_share_their_defaults():
 
 def test_plan_covers_every_arm_and_prompt():
     runs = replay_pipeline.plan(
-        ["gemini-4-argon", "claude-sonnet-5-5"], ["plain", "scaffolding_rigor"], 1
+        ["gemini-4-carbon", "claude-sonnet-5-5"], ["plain", "scaffolding_rigor"], 1
     )
     assert [(r.arm, r.prompt) for r in runs] == [
-        ("gemini-4-argon", "plain"),
-        ("gemini-4-argon", "scaffolding_rigor"),
+        ("gemini-4-carbon", "plain"),
+        ("gemini-4-carbon", "scaffolding_rigor"),
         ("claude-sonnet-5-5", "plain"),
         ("claude-sonnet-5-5", "scaffolding_rigor"),
     ]

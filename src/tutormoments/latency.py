@@ -32,6 +32,7 @@ from pathlib import Path
 
 from tutormoments import conversation, results
 from tutormoments.costing import uncached_cost_figures
+from tutormoments.models import ServedModelError
 from tutormoments.moments import (
     PROBE_IDS_FILENAME,
     packaged_probe_ids,
@@ -523,6 +524,8 @@ def run_probe(
                 student_mode=cfg.student.mode or "oracle",
                 max_turns=cfg.max_turns,
             )
+        except ServedModelError:
+            raise
         except Exception as e:  # noqa: BLE001 -- one bad moment must not
             # discard an otherwise complete measurement run.
             logger.warning("latency probe failed on %s: %s", moment.id, e)

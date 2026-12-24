@@ -289,9 +289,34 @@ def test_empty_reference_uses_the_fallback():
     )
 
 
-def test_empty_responses_are_recorded_as_ellipses():
-    result = _replay(_moment(), 2, ScriptedClient("", "t2"), ScriptedClient("  "))
-    assert [r["text"] for r in result["generated_rows"]][:2] == ["...", "..."]
+def test_a_blank_reply_is_asked_for_again():
+    tutor = ScriptedClient("", "t1", "t2")
+    student = ScriptedClient("\n", "[NEW_MESSAGE]", "s1")
+    result = _replay(_moment(), 2, tutor, student)
+    assert [r["text"] for r in result["generated_rows"]] == ["t1", "s1", "t2"]
+    # The retry sends the same request.
+    assert tutor.calls[0] == tutor.calls[1]
+    # One call per turn, so blanks do not use up tutor turns; every attempt is costed.
+    assert [c["role"] for c in result["calls"]] == ["tutor", "student", "tutor"]
+    assert [len(c.get("blank_attempts", [])) for c in result["calls"]] == [1, 2, 0]
+    assert result["tutor_turns"] == 2
+    assert result["usage"]["tutor"]["total_tokens"] == 21
+    assert result["usage"]["student"]["total_tokens"] == 21
+
+
+def test_a_reply_still_blank_after_the_last_attempt_is_an_ellipsis():
+    blanks = [""] * R.BLANK_REPLY_ATTEMPTS
+    tutor, student = ScriptedClient(*blanks, "t2"), ScriptedClient(*blanks)
+    result = _replay(_moment(), 2, tutor, student)
+    assert [r["text"] for r in result["generated_rows"]] == ["...", "...", "t2"]
+    assert len(student.calls) == R.BLANK_REPLY_ATTEMPTS
+
+
+def test_a_bare_end_token_is_not_a_blank_reply():
+    tutor = ScriptedClient("[END]")
+    result = _replay(_moment(), 3, tutor, ScriptedClient())
+    assert result["ended_via"] == "END"
+    assert len(tutor.calls) == 1
 
 
 def test_end_token_stops_the_replay_early():
@@ -354,12 +379,12 @@ def test_replay_lead_up_matches_the_human_excerpt_at_every_width():
 
 def test_output_path_names_every_setting():
     settings = {
-        "tutor": {"arm": "gemini-4-argon", "prompt": "plain", "prompt_version": "1"},
-        "student": {"model": "gemini-4-argon", "prompt_version": "1"},
+        "tutor": {"arm": "gemini-4-carbon", "prompt": "plain", "prompt_version": "1"},
+        "student": {"model": "gemini-4-carbon", "prompt_version": "1"},
         "turns": 1,
     }
     assert R.replay_path("out", settings) == (
-        "out/gemini-4-argon/plain_v1/n1/student-gemini-4-argon_sp1.jsonl"
+        "out/gemini-4-carbon/plain_v1/n1/student-gemini-4-carbon_sp1.jsonl"
     )
 
 
@@ -372,12 +397,12 @@ def test_dry_run_makes_no_call(monkeypatch, capsys):
         "get_client",
         lambda *a, **k: pytest.fail("dry run must not build a client"),
     )
-    assert R.main(["--tutor", "gemini-4-argon", "--dry-run"]) == 0
+    assert R.main(["--tutor", "gemini-4-carbon", "--dry-run"]) == 0
     out = capsys.readouterr().out
     assert "to replay: 1" in out
     newest = RP.load_student_prompts().version
-    assert "gemini-4-argon/plain_v2/n3/" in out
-    assert f"student-gemini-4-argon_consistent_sp{newest}.jsonl" in out
+    assert "gemini-4-carbon/plain_v2/n3/" in out
+    assert f"student-gemini-4-carbon_consistent_sp{newest}.jsonl" in out
 
 
 def test_missing_personas_stop_a_multi_turn_run(monkeypatch, tmp_path, capsys):
@@ -385,7 +410,7 @@ def test_missing_personas_stop_a_multi_turn_run(monkeypatch, tmp_path, capsys):
     code = R.main(
         [
             "--tutor",
-            "gemini-4-argon",
+            "gemini-4-carbon",
             "--turns",
             "2",
             "--student-prompt",
@@ -411,9 +436,50 @@ def test_a_failed_moment_makes_the_run_exit_nonzero(monkeypatch, tmp_path, capsy
         raise RuntimeError("provider down")
 
     monkeypatch.setattr(R, "replay", boom)
-    argv = ["--tutor", "gemini-4-argon", "--out-dir", str(tmp_path)]
+    argv = ["--tutor", "gemini-4-carbon", "--out-dir", str(tmp_path)]
     assert R.main(argv) == 1
     assert "1 moment(s) failed" in capsys.readouterr().err
+
+
+def test_rerunning_a_sample_finishes_the_same_moments(monkeypatch, tmp_path):
+    import dataclasses
+
+    import tutormoments.client
+
+    base = _moment()
+    moments = [
+        dataclasses.replace(base, moment={**base.moment, "moment_id": f"m{i}"})
+        for i in range(30)
+    ]
+    monkeypatch.setattr(RD, "load_moments", lambda *a, **k: (moments, {}))
+    monkeypatch.setattr(tutormoments.client, "get_client", lambda *a, **k: object())
+    result = _replay(base, 1, ScriptedClient("t1"))
+    down = set()
+    replayed = []
+
+    def fake(moment, **k):
+        if moment.moment_id in down:
+            raise RuntimeError("provider down")
+        replayed.append(moment.moment_id)
+        return result
+
+    monkeypatch.setattr(R, "replay", fake)
+    argv = ["--tutor", "gemini-4-carbon", "--sample", "10"]
+
+    assert R.main([*argv, "--out-dir", str(tmp_path / "whole")]) == 0
+    sample = set(replayed)
+    assert len(sample) == 10
+
+    replayed.clear()
+    down.update(sorted(sample)[:4])
+    stopped = [*argv, "--out-dir", str(tmp_path / "stopped")]
+    assert R.main(stopped) == 1
+    down.clear()
+    assert R.main(stopped) == 0
+    assert sorted(replayed) == sorted(sample)
+    # A finished sample has nothing left to do.
+    assert R.main(stopped) == 0
+    assert len(replayed) == 10
 
 
 def test_a_written_replay_records_the_release_build(monkeypatch, tmp_path):
@@ -423,7 +489,7 @@ def test_a_written_replay_records_the_release_build(monkeypatch, tmp_path):
     monkeypatch.setattr(tutormoments.client, "get_client", lambda *a, **k: object())
     result = _replay(_moment(), 1, ScriptedClient("t1"))
     monkeypatch.setattr(R, "replay", lambda moment, **k: result)
-    assert R.main(["--tutor", "gemini-4-argon", "--out-dir", str(tmp_path)]) == 0
+    assert R.main(["--tutor", "gemini-4-carbon", "--out-dir", str(tmp_path)]) == 0
     [path] = tmp_path.rglob("*.jsonl")
     [record] = [json.loads(line) for line in path.read_text().splitlines()]
     assert record["release"] == RELEASE
@@ -436,7 +502,7 @@ def _personas(tmp_path, build_id, persona="Quiet."):
     record = {
         "moment_id": "m1",
         "persona": persona,
-        "generator_model": "gemini-4-argon",
+        "generator_model": "gemini-4-carbon",
         "thinking": {"thinking_level": "high"},
         "trait_mode": "joined-3",
         "generated_at": "2026-01-01T00:00:00",
@@ -456,7 +522,7 @@ def _two_turn_run(monkeypatch, tmp_path, traits_path, *extra):
     result = _replay(_moment(), 2, ScriptedClient("t1", "t2"), ScriptedClient("s1"))
     monkeypatch.setattr(R, "replay", lambda moment, **k: result)
     argv = [
-        "--tutor", "gemini-4-argon",
+        "--tutor", "gemini-4-carbon",
         "--turns", "2",
         "--student-prompt", "oracle",
         "--traits", traits_path,
@@ -475,7 +541,7 @@ def test_a_replay_records_the_persona_it_used(monkeypatch, tmp_path):
     [record] = [json.loads(line) for line in path.read_text().splitlines()]
     assert record["persona"] == {
         "sha256": hashlib.sha256(b"Quiet.").hexdigest(),
-        "generator_model": "gemini-4-argon",
+        "generator_model": "gemini-4-carbon",
         "thinking": {"thinking_level": "high"},
         "trait_mode": "joined-3",
         "generated_at": "2026-01-01T00:00:00",
@@ -490,7 +556,7 @@ def test_a_one_turn_replay_records_no_persona(monkeypatch, tmp_path):
     monkeypatch.setattr(tutormoments.client, "get_client", lambda *a, **k: object())
     result = _replay(_moment(), 1, ScriptedClient("t1"))
     monkeypatch.setattr(R, "replay", lambda moment, **k: result)
-    assert R.main(["--tutor", "gemini-4-argon", "--out-dir", str(tmp_path)]) == 0
+    assert R.main(["--tutor", "gemini-4-carbon", "--out-dir", str(tmp_path)]) == 0
     [path] = tmp_path.rglob("*.jsonl")
     assert json.loads(path.read_text())["persona"] is None
 
@@ -690,7 +756,7 @@ def test_mixed_formats_stop_the_cli_before_any_call(monkeypatch, capsys):
     code = R.main(
         [
             "--tutor",
-            "gemini-4-argon",
+            "gemini-4-carbon",
             "--tutor-prompt-version",
             "2",
             "--student-prompt-version",
@@ -724,7 +790,7 @@ def test_learnlm_is_a_tutor_prompt_choice():
 
 def test_show_prompt_prints_each_chat_message_with_its_role(monkeypatch, capsys):
     monkeypatch.setattr(RD, "load_moments", lambda *a, **k: ([_chat_moment()], {}))
-    assert R.main(["--tutor", "gemini-4-argon", "--show-prompt", "m1"]) == 0
+    assert R.main(["--tutor", "gemini-4-carbon", "--show-prompt", "m1"]) == 0
     out = capsys.readouterr().out
     assert out.startswith("=== system ===\n")
     assert "\n=== assistant ===\nhi there\n" in out
@@ -835,7 +901,7 @@ def _consistent_run(monkeypatch, tmp_path, state_path, moment=None, *extra):
 
     monkeypatch.setattr(R, "replay", fake_replay)
     argv = [
-        "--tutor", "gemini-4-argon",
+        "--tutor", "gemini-4-carbon",
         "--turns", "2",
         "--student-prompt", "consistent",
         "--student-state", state_path,
@@ -924,7 +990,7 @@ def test_a_moment_with_no_situation_stops_a_consistent_run(
 
 def test_consistent_refuses_flat_prompts_before_any_call(monkeypatch, capsys):
     argv = [
-        "--tutor", "gemini-4-argon",
+        "--tutor", "gemini-4-carbon",
         "--tutor-prompt-version", "1",
         "--student-prompt-version", "1",
         "--student-prompt", "consistent",
@@ -1007,7 +1073,7 @@ def test_finetuned_settings_name_the_model_and_its_own_path():
     from tutormoments_build.v2.replays import finetuned_student
 
     arm = SimpleNamespace(name="a", model="m", thinking={})
-    student = SimpleNamespace(model="gemini-4-argon", thinking={})
+    student = SimpleNamespace(model="gemini-4-carbon", thinking={})
     fs = finetuned_student.load_settings()
     settings = R.settings_for(
         arm, "plain", CHAT_TUTOR, student, CHAT_STUDENT, 3, "finetuned", fs
@@ -1027,7 +1093,7 @@ def test_finetuned_dry_run_needs_no_personas_or_endpoint(monkeypatch, tmp_path, 
         tutormoments.client, "get_client", lambda *a, **k: pytest.fail("no client")
     )
     argv = [
-        "--tutor", "gemini-4-argon",
+        "--tutor", "gemini-4-carbon",
         "--turns", "3",
         "--student-prompt", "finetuned",
         "--traits", str(tmp_path / "none.jsonl"),

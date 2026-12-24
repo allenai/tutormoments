@@ -3,7 +3,8 @@
 Every LLM call is normalized at the client boundary
 (``client.normalize_usage``) into the canonical cost vector —
 ``input_uncached / cache_read / cache_write / output / reasoning / total`` —
-plus provenance strings (``provider``, ``model``, ``endpoint``) and the
+plus provenance strings (``provider``, ``model``, ``endpoint``, and
+``served_model`` where the provider reports it) and the
 legacy per-provider counters (``input_tokens`` / ``output_tokens`` /
 ``total_tokens``). This module is where those vectors are summed without
 being destroyed: accumulators sum *every* integer-valued key rather than an
@@ -36,7 +37,7 @@ EMPTY_USAGE = {
 # the only non-numeric keys an accumulator preserves; anything else
 # non-numeric (e.g. the taxonomy usage log's per-batch "label") is
 # call-level detail that has no aggregate meaning and is dropped.
-_PROVENANCE_KEYS = ("provider", "model", "endpoint")
+_PROVENANCE_KEYS = ("provider", "model", "served_model", "endpoint")
 
 
 def _merge_provenance(prior: str, value: str) -> str:

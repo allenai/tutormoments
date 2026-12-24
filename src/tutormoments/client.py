@@ -17,12 +17,14 @@ from google.genai import types
 # settings itself. infer_provider is re-exported because callers historically
 # import it from here.
 from tutormoments.models import (
+    ServedModelError,
     WireThinking,
     batch_max_output_cap,
     explicit_prompt_cache,
     infer_provider,
     max_output_cap,
     resolve_thinking,
+    served_model_matches,
 )
 
 load_dotenv(override=True)
@@ -221,6 +223,7 @@ class ModelClient:
         self.model = model
         self.provider = infer_provider(model)
         self._client = self._init_client()
+        self._served_error: ServedModelError | None = None
 
     def _init_client(self):
         """Initialize the SDK client for the inferred provider."""
@@ -431,6 +434,10 @@ class ModelClient:
         max_retries = retry_cfg.get("max_retries", 5)
         base_delay = retry_cfg.get("base_delay", 5)
 
+        # Once rerouted, every later call would be too: fail without paying.
+        if self._served_error is not None:
+            raise self._served_error
+
         last_error = None
         call_t0 = time.monotonic()
         for i in range(max_retries):
@@ -445,7 +452,11 @@ class ModelClient:
                 # live on `timing`; overriding this one with TTLT would
                 # silently redefine a published field.
                 resp.latency_seconds = time.monotonic() - call_t0
+                _check_served(self.model, resp.usage)
                 return resp
+            except ServedModelError as e:
+                self._served_error = e
+                raise
             except Exception as e:
                 last_error = e
                 delay = base_delay * (2**i)
@@ -513,6 +524,8 @@ class ModelClient:
         response = self._client.messages.create(**kwargs)
         text = _extract_anthropic_text(response.content)
         usage = _anthropic_usage(response.usage, model=self.model, endpoint="sync")
+        _note_served(usage, response)
+        _note_finish(usage, response)
         usage["thinking_blocks"] = _count_thinking_blocks(response.content)
         return ModelResponse(text=text, usage=usage)
 
@@ -555,6 +568,8 @@ class ModelClient:
         usage = _openai_style_usage(
             response.usage, provider=self.provider, model=self.model, endpoint="sync"
         )
+        _note_served(usage, response)
+        _note_finish(usage, response)
         return ModelResponse(text=text, usage=usage)
 
     def _chat_together(
@@ -584,6 +599,8 @@ class ModelClient:
         usage = _openai_style_usage(
             response.usage, provider=self.provider, model=self.model, endpoint="sync"
         )
+        _note_served(usage, response)
+        _note_finish(usage, response)
         return ModelResponse(text=text, usage=usage)
 
     def _chat_meta(
@@ -613,6 +630,8 @@ class ModelClient:
         usage = _openai_style_usage(
             response.usage, provider=self.provider, model=self.model, endpoint="sync"
         )
+        _note_served(usage, response)
+        _note_finish(usage, response)
         return ModelResponse(text=text, usage=usage)
 
     def _chat_gemini(
@@ -646,6 +665,8 @@ class ModelClient:
         usage = _gemini_usage(
             response.usage_metadata, model=self.model, endpoint="sync"
         )
+        _note_served(usage, response)
+        _note_finish(usage, response)
         return ModelResponse(text=text, usage=usage)
 
     def _generate_gemini(
@@ -697,6 +718,8 @@ class ModelClient:
         usage = _gemini_usage(
             response.usage_metadata, model=self.model, endpoint="sync"
         )
+        _note_served(usage, response)
+        _note_finish(usage, response)
         return ModelResponse(text=text, usage=usage)
 
     def _stream_gemini(self, contents, config):
@@ -708,6 +731,8 @@ class ModelClient:
         timer = _StreamTimer()
         pieces: list[str] = []
         usage_meta = None
+        served = None
+        finish = None
 
         for chunk in self._client.models.generate_content_stream(
             model=f"models/{self.model}",
@@ -716,6 +741,8 @@ class ModelClient:
         ):
             if getattr(chunk, "usage_metadata", None) is not None:
                 usage_meta = chunk.usage_metadata
+            served = _served_model(chunk) or served
+            finish = _finish_reason(chunk) or finish
             saw_visible = False
             for part in _gemini_stream_parts(chunk):
                 if getattr(part, "thought", False):
@@ -729,6 +756,8 @@ class ModelClient:
                 timer.chunk()
 
         usage = _gemini_usage(usage_meta, model=self.model, endpoint="stream")
+        _note_served(usage, served)
+        _note_finish(usage, finish)
         return ModelResponse(
             text="".join(pieces),
             usage=usage,
@@ -796,6 +825,8 @@ class ModelClient:
         usage = _openai_style_usage(
             response.usage, provider=self.provider, model=self.model, endpoint="sync"
         )
+        _note_served(usage, response)
+        _note_finish(usage, response)
         return ModelResponse(text=text, usage=usage)
 
     def _generate_together(
@@ -855,6 +886,8 @@ class ModelClient:
         usage = _openai_style_usage(
             response.usage, provider=self.provider, model=self.model, endpoint="sync"
         )
+        _note_served(usage, response)
+        _note_finish(usage, response)
         return ModelResponse(text=text, usage=usage)
 
     def _generate_meta(
@@ -907,6 +940,8 @@ class ModelClient:
         usage = _openai_style_usage(
             response.usage, provider=self.provider, model=self.model, endpoint="sync"
         )
+        _note_served(usage, response)
+        _note_finish(usage, response)
         return ModelResponse(text=text, usage=usage)
 
     def _stream_openai_compatible(self, kwargs: dict, *, inline_think: bool):
@@ -934,10 +969,14 @@ class ModelClient:
         gate = _InlineThinkGate() if inline_think else None
         pieces: list[str] = []
         usage_obj = None
+        served = None
+        finish = None
 
         for chunk in self._client.chat.completions.create(**kwargs):
             if getattr(chunk, "usage", None) is not None:
                 usage_obj = chunk.usage
+            served = _served_model(chunk) or served
+            finish = _finish_reason(chunk) or finish
             # The final usage-only chunk carries no choices.
             choices = getattr(chunk, "choices", None)
             delta = getattr(choices[0], "delta", None) if choices else None
@@ -952,6 +991,8 @@ class ModelClient:
         usage = _openai_style_usage(
             usage_obj, provider=self.provider, model=self.model, endpoint="stream"
         )
+        _note_served(usage, served)
+        _note_finish(usage, finish)
         return ModelResponse(
             text="".join(pieces),
             usage=usage,
@@ -1063,6 +1104,9 @@ class ModelClient:
             text = _strip_json_fences(text)
 
         usage = _anthropic_usage(response.usage, model=self.model, endpoint="sync")
+
+        _note_served(usage, response)
+        _note_finish(usage, response)
         usage["thinking_blocks"] = _count_thinking_blocks(response.content)
         return ModelResponse(text=text, usage=usage)
 
@@ -1100,6 +1144,8 @@ class ModelClient:
             text = _strip_json_fences(text)
 
         usage = _anthropic_usage(message.usage, model=self.model, endpoint="stream")
+        _note_served(usage, message)
+        _note_finish(usage, message)
         usage["thinking_blocks"] = _count_thinking_blocks(message.content)
         return ModelResponse(
             text=text,
@@ -1261,6 +1307,77 @@ def normalize_usage(
         "model": model,
         "endpoint": endpoint,
     }
+
+
+def _served_model(response) -> str | None:
+    """The model id a response, stream chunk or batch body says answered it."""
+    if isinstance(response, dict):
+        served = response.get("modelVersion") or response.get("model")
+    else:
+        served = getattr(response, "model_version", None) or getattr(
+            response, "model", None
+        )
+    return served if isinstance(served, str) and served else None
+
+
+def _finish_reason(response) -> str | None:
+    """Why the provider says a reply (or stream chunk) ended, in its own words.
+
+    Read from Anthropic's ``stop_reason``, or the first choice's or candidate's
+    ``finish_reason``. A prompt Gemini blocked has no candidate, so its block reason
+    is returned instead. None when the provider gave no reason.
+    """
+
+    def read(obj, *names):
+        for name in names:
+            value = obj.get(name) if isinstance(obj, dict) else getattr(obj, name, None)
+            if value is not None:
+                return value
+        return None
+
+    reason = read(response, "stop_reason")
+    if reason is None:
+        ends = read(response, "choices", "candidates")
+        if isinstance(ends, (list, tuple)) and ends:
+            reason = read(ends[0], "finish_reason", "finishReason")
+    if reason is None:
+        feedback = read(response, "prompt_feedback", "promptFeedback")
+        if feedback is not None:
+            reason = read(feedback, "block_reason", "blockReason")
+    # The Gemini SDK returns enum members.
+    reason = getattr(reason, "value", reason)
+    return reason if isinstance(reason, str) and reason else None
+
+
+def _note_finish(usage: dict, response) -> None:
+    """Record why the reply ended as ``usage["finish_reason"]``, when known.
+
+    ``response`` is anything ``_finish_reason`` reads, or the reason itself.
+    """
+    reason = response if isinstance(response, str) else _finish_reason(response)
+    if reason:
+        usage["finish_reason"] = reason
+
+
+def _note_served(usage: dict, response) -> None:
+    """Record the serving model as ``usage["served_model"]``, if reported.
+
+    ``response`` is anything ``_served_model`` reads, or the id itself.
+    """
+    served = response if isinstance(response, str) else _served_model(response)
+    if served:
+        usage["served_model"] = served
+
+
+def _check_served(requested: str, usage: dict) -> None:
+    """Raise if the provider reported serving a model other than ``requested``."""
+    served = usage.get("served_model")
+    if served and not served_model_matches(requested, served):
+        raise ServedModelError(
+            f"requested {requested!r} but the provider served {served!r}. The "
+            "requested model may be retired and rerouted; name the model you "
+            "want in the config."
+        )
 
 
 def _gemini_usage(usage_meta, *, model: str, endpoint: str) -> dict:
@@ -1846,6 +1963,8 @@ def run_sync_entries(
                 "text": response.text,
                 "usage": response.usage,
             }
+        except ServedModelError:
+            raise
         except Exception as e:
             logger.error("ERROR on %s: %s", key, e)
             raw_entries[key] = {
@@ -1909,7 +2028,7 @@ def run_batch(
             batch_id = _submit_batch_gemini(client, entries, display_name, wire)
             if on_batch_created:
                 on_batch_created(batch_id)
-        return _await_batch_gemini(client, batch_id, poll_interval)
+        results = _await_batch_gemini(client, batch_id, poll_interval)
     elif provider == "openai":
         batch_id = existing_batch_id
         if batch_id is None:
@@ -1918,7 +2037,7 @@ def run_batch(
             )
             if on_batch_created:
                 on_batch_created(batch_id)
-        return _await_batch_openai(client, batch_id, poll_interval)
+        results = _await_batch_openai(client, batch_id, poll_interval)
     elif provider == "anthropic":
         batch_id = existing_batch_id
         if batch_id is None:
@@ -1927,11 +2046,15 @@ def run_batch(
             )
             if on_batch_created:
                 on_batch_created(batch_id)
-        return _await_batch_anthropic(
+        results = _await_batch_anthropic(
             client, batch_id, entries, json_mode, poll_interval
         )
     else:
         raise ValueError(f"Batch API not supported for provider: {provider}")
+
+    for entry in results.values():
+        _check_served(client.model, entry["usage"])
+    return results
 
 
 def submit_batch(
@@ -2118,10 +2241,10 @@ def _await_batch_gemini(client, batch_id, poll_interval) -> dict:
                 if parts:
                     text = _gemini_text_from_parts(parts)
             usage_meta = response.get("usageMetadata", {})
-            raw_entries[key] = {
-                "text": text,
-                "usage": _gemini_batch_usage(usage_meta, model=client.model),
-            }
+            usage = _gemini_batch_usage(usage_meta, model=client.model)
+            _note_served(usage, response)
+            _note_finish(usage, response)
+            raw_entries[key] = {"text": text, "usage": usage}
         else:
             error = result.get("error")
             raw_entries[key] = {
@@ -2269,11 +2392,10 @@ def _await_batch_openai(client, batch_id, poll_interval) -> dict:
         if choices:
             text = choices[0].get("message", {}).get("content", "")
 
-        usage = response_body.get("usage", {})
-        raw_entries[key] = {
-            "text": text,
-            "usage": _openai_batch_usage(usage, model=client.model),
-        }
+        usage = _openai_batch_usage(response_body.get("usage", {}), model=client.model)
+        _note_served(usage, response_body)
+        _note_finish(usage, response_body)
+        raw_entries[key] = {"text": text, "usage": usage}
     return raw_entries
 
 
@@ -2450,6 +2572,8 @@ def _await_batch_anthropic(client, batch_id, entries, json_mode, poll_interval) 
             usage = _anthropic_usage(
                 message.usage, model=client.model, endpoint="batch"
             )
+            _note_served(usage, message)
+            _note_finish(usage, message)
             usage["thinking_blocks"] = _count_thinking_blocks(message.content)
             raw_entries[key] = {"text": text, "usage": usage}
         else:
