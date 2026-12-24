@@ -17,9 +17,10 @@ Usage:
     python -m tutormoments_build.v2.ground_truth.adjudicator_agreement --verbose
     python -m tutormoments_build.v2.ground_truth.adjudicator_agreement --json-out agreement.json
 
-Each annotation file (by default, providers C and A) is reported separately. Only
-the pooled kappa table is printed unless ``--verbose`` is given; ``--json-out`` always
-has every number, keyed by file.
+Each annotation file (by default, providers C and A) is reported separately, then,
+when there is more than one, all files combined. Only the pooled kappa table is
+printed unless ``--verbose`` is given; ``--json-out`` always has every number, keyed
+by file, with the combined numbers under ``"combined"``.
 """
 
 import argparse
@@ -596,7 +597,8 @@ def build_parser() -> argparse.ArgumentParser:
         "--annotations",
         nargs="+",
         default=list(DEFAULT_ANNOTATIONS),
-        help="one or more annotation files; each is reported separately",
+        help="one or more annotation files; each is reported separately, then "
+        "all of them combined",
     )
     parser.add_argument(
         "--annotator-labels",
@@ -625,16 +627,18 @@ def _moments(n: int) -> str:
     return f"{n} moment" if n == 1 else f"{n} moments"
 
 
-def report_file(
-    path: str, labels: dict[str, str], excluded: frozenset[str], verbose: bool
+def report_files(
+    paths: list[str], labels: dict[str, str], excluded: frozenset[str], verbose: bool
 ) -> dict | None:
-    """Print one annotation file's tables and return its numbers.
+    """Print the tables for the moments in ``paths``, taken together, and return
+    their numbers.
 
-    Returns None if the file has no adjudicated moments. Without ``verbose`` only the
-    pooled kappa table is printed; the returned numbers are the same either way.
+    Returns None if the files have no adjudicated moments. Without ``verbose`` only
+    the pooled kappa table is printed; the returned numbers are the same either way.
     """
-    rows = doubly_adjudicated(path, labels, excluded)
-    all_adjudications = adjudications(path, labels, excluded)
+    path = ", ".join(paths)
+    rows = [row for p in paths for row in doubly_adjudicated(p, labels, excluded)]
+    all_adjudications = [row for p in paths for row in adjudications(p, labels, excluded)]
     if not rows and not all_adjudications:
         logger.error("no adjudicated moments in %s", path)
         return None
@@ -756,17 +760,23 @@ def main(argv: list[str] | None = None) -> int:
     labels = load_annotator_labels(args.annotator_labels)
     excluded = load_excluded_annotators(args.excluded_annotators)
 
-    # Each file is reported on its own; numbers are never pooled across files.
+    # Each file is reported on its own, then (if there are several) all together.
     results, failed = {}, False
     for i, path in enumerate(args.annotations):
         if i:
             print("\n")
         print(f"=== {path} ===\n")
-        numbers = report_file(path, labels, excluded, args.verbose)
+        numbers = report_files([path], labels, excluded, args.verbose)
         if numbers is None:
             failed = True
         else:
             results[path] = numbers
+
+    if len(args.annotations) > 1:
+        print(f"\n\n=== combined: all {len(args.annotations)} files ===\n")
+        numbers = report_files(args.annotations, labels, excluded, args.verbose)
+        if numbers is not None:
+            results["combined"] = numbers
 
     if args.json_out:
         with open(args.json_out, "w", encoding="utf-8") as fh:

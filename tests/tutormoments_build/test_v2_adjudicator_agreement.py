@@ -490,7 +490,7 @@ def test_main_runs_and_writes_json(tmp_path, capsys):
     assert "A01 vs every other adjudicator" in capsys.readouterr().out
 
 
-def test_main_reports_each_file_separately(tmp_path, capsys):
+def test_main_reports_each_file_separately_then_combined(tmp_path, capsys):
     def pair(moment_id, rigor):
         return _row(
             moment_id,
@@ -520,14 +520,37 @@ def test_main_reports_each_file_separately(tmp_path, capsys):
     assert A.main(argv) == 0
 
     written = json.loads(out.read_text(encoding="utf-8"))
-    assert list(written) == [first, second]
+    assert list(written) == [first, second, "combined"]
     assert written[first]["n_moments"] == 4
     assert written[second]["n_moments"] == 2
+    combined = written["combined"]
+    assert combined["n_moments"] == 6
+    # Pooled pairs, not an average of the files' kappas: 4 of 6 moments say yes.
+    assert combined["overall"]["rigor_present"]["positives"] == [4, 4]
+    assert combined["overall"]["rigor_present"]["kappa"] == pytest.approx(1.0)
 
     printed = capsys.readouterr().out
-    assert printed.index(f"=== {first} ===") < printed.index(f"=== {second} ===")
+    assert (
+        printed.index(f"=== {first} ===")
+        < printed.index(f"=== {second} ===")
+        < printed.index("=== combined: all 2 files ===")
+    )
     assert "(4 moments)" in printed and "(2 moments)" in printed
-    assert "(6 moments)" not in printed  # never pooled
+    assert "(6 moments)" in printed
+
+
+def test_a_single_file_has_no_combined_section(tmp_path, capsys):
+    path = _write(
+        tmp_path,
+        [_row("m1", [_adjudication("Carol"), _adjudication("Heidi")])],
+    )
+    out = tmp_path / "agreement.json"
+    argv = ["--annotations", path, "--annotator-labels", "missing.json"]
+    argv += ["--excluded-annotators", "missing.json", "--json-out", str(out)]
+    assert A.main(argv) == 0
+
+    assert list(json.loads(out.read_text(encoding="utf-8"))) == [path]
+    assert "combined" not in capsys.readouterr().out
 
 
 def test_main_reports_when_there_is_nothing_to_compare(tmp_path):
