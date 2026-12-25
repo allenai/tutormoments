@@ -49,6 +49,9 @@ NO_CONTEXT = ""
 EMPTY_TURN = "..."
 # Times a turn is asked for before a blank reply is recorded as EMPTY_TURN.
 BLANK_REPLY_ATTEMPTS = 3
+# Seconds allowed per model call. Gemini counts the whole reply against it, reasoning
+# included, so a short limit would favour replies with less reasoning.
+CALL_TIMEOUT = 600
 
 
 # ===========================================================================
@@ -312,6 +315,7 @@ def replay(
                 messages,
                 cache_through=through,
                 max_tokens=0,
+                timeout=CALL_TIMEOUT,
                 stream=True,
                 thinking=thinking,
             )
@@ -322,6 +326,7 @@ def replay(
                 json_mode=False,
                 max_tokens=0,
                 cacheable_prefix=head,
+                timeout=CALL_TIMEOUT,
                 stream=True,
                 thinking=thinking,
             )

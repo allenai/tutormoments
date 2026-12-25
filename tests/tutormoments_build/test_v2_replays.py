@@ -388,7 +388,7 @@ def test_output_path_names_every_setting():
     )
 
 
-def test_dry_run_makes_no_call(monkeypatch, capsys):
+def test_dry_run_makes_no_call(monkeypatch, tmp_path, capsys):
     import tutormoments.client
 
     monkeypatch.setattr(RD, "load_moments", lambda *a, **k: ([_moment()], {}))
@@ -397,7 +397,8 @@ def test_dry_run_makes_no_call(monkeypatch, capsys):
         "get_client",
         lambda *a, **k: pytest.fail("dry run must not build a client"),
     )
-    assert R.main(["--tutor", "gemini-4-carbon", "--dry-run"]) == 0
+    args = ["--tutor", "gemini-4-carbon", "--dry-run", "--out-dir", str(tmp_path)]
+    assert R.main(args) == 0
     out = capsys.readouterr().out
     assert "to replay: 1" in out
     newest = RP.load_student_prompts().version
@@ -659,6 +660,14 @@ def test_chat_tutor_call_sends_system_prompt_and_turns():
     assert call["stream"] is True
     assert call["thinking"] == {"thinking_level": "high"}
     assert "prompt" not in call  # no flat prompt
+
+
+def test_every_call_allows_time_for_long_reasoning():
+    for run, moment in ((_replay, _moment()), (_chat_replay, _chat_moment())):
+        tutor, student = ScriptedClient("t1", "t2"), ScriptedClient("s1")
+        run(moment, 2, tutor, student)
+        calls = tutor.calls + student.calls
+        assert [c["timeout"] for c in calls] == [R.CALL_TIMEOUT] * 3
 
 
 def test_chat_turns_follow_the_prefix_with_roles_flipped_for_the_student():
