@@ -93,6 +93,12 @@ python -m tutormoments_build.v2.replays.replays --tutor gemini-4-carbon --print 
 
 Output: `outputs/v2_replays/<tutor arm>/<tutor prompt>_v<n>/n<N>/student-<student model>_sp<n>.jsonl` (`…_consistent_sp<n>.jsonl` for the consistent student; `student-qwen3-8b-next-turn-v2_finetuned_sp<n>.jsonl` for the finetuned one).
 
+**Scoring fewer turns:** `truncate_replays` cuts finished replays to their first `--keep-turns` tutor turns, with no API calls. The generations are the same, so the two files are a paired comparison. Output goes beside the source's `n<N>` folder, e.g. `n1-of-n3/`; classify it like any other replay file. Its `calls` and `usage` still cover the full generation.
+
+```
+python -m tutormoments_build.v2.replays.truncate_replays <replays.jsonl> --keep-turns 1
+```
+
 #### 3. Classifying replays
 
 Each replay excerpt: lead-up, `>>> CUT POINT <<<`, generated turns. The default leadup is 20 turns, as in `classify_excerpts`. 
