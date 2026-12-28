@@ -73,7 +73,7 @@ def clean(text) -> str:
 
 
 def trim(turns, max_words=5000):
-    """The most recent turns that fit the ~8k-token training length."""
+    """The most recent turns within `max_words`, counting each label as one word."""
     kept, n = [], 0
     for turn in reversed(turns):
         n += len(turn[1].split()) + 1
@@ -121,7 +121,7 @@ def same_reply(a, b) -> bool:
 
 
 def self_repeats(s, times=5) -> bool:
-    """Rule (a): the same 1-3 word phrase 5+ times in a row."""
+    """Rule (a): the same 1-3 word phrase at least `times` times in a row."""
     w = _words(s)
     return any(
         all(w[i + k * n : i + (k + 1) * n] == w[i : i + n] for k in range(times))
@@ -164,7 +164,7 @@ def _usage(response) -> dict:
 
 
 class FinetunedStudent:
-    """Calls the endpoint; `complete(prompt, temperature) -> (text, usage)`."""
+    """Client for the model's endpoint. `next_turn` gives the student's next reply."""
 
     def __init__(self, settings: dict | None = None, *, client=None, model_id=None):
         self.settings = settings or load_settings()

@@ -116,11 +116,11 @@ def adjudicator_labels(annotation: dict) -> dict[str, bool | None]:
 
 
 def moment_records(path: str, excluded: frozenset[str]):
-    """Yield moment records, skipping the same moments the ground-truth build does.
+    """Yield each usable moment, with staff dropped and only the latest saves kept.
 
     Skips "no key moments" transcripts, retracted moments, and moments whose cut point
-    someone moved (the annotators then judged different excerpts). Staff are dropped,
-    and only each person's latest save is kept.
+    someone moved (the annotators then judged different excerpts). Thrown-out moments
+    are kept, unlike in the ground-truth build, because throw-outs are scored here.
     """
     with open(path, encoding="utf-8") as fh:
         for line in fh:
@@ -318,8 +318,9 @@ def resolution_counts(rows: list[dict]) -> dict[str, dict]:
 
     When both annotators gave the same answer, ``upheld`` counts the adjudicator
     giving it too, broken out by yes and no. When they disagreed, ``picked``
-    counts the adjudicator saying yes. Skips moments the adjudicator or the
-    reannotator threw out.
+    counts the adjudicator saying yes, and ``with_selector`` / ``with_reannotator``
+    count whose answer they gave. Skips moments the adjudicator or the reannotator
+    threw out.
     """
     results = {
         field: dict.fromkeys(

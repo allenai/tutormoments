@@ -1,8 +1,10 @@
 """Build iteration/test ground-truth JSONL from multiply annotated v2 moments.
 
 Reads every provider's annotations, combines each moment's annotators into one label
-set, and writes the result to ``data/ground_truth/``, split by ``splits.json``. The
-rules follow the "Combined labels" section of ``annotation_stats.ipynb``.
+set, and writes the result to ``data/ground_truth/``, split by ``splits.json``
+(``iterate`` to ``iteration.jsonl``, ``heldout`` to ``test.jsonl``). The release build
+publishes ``iteration`` as ``dev``. The rules follow the "Combined labels" section of
+``annotation_stats.ipynb``.
 
 Each moment gets one situation label and three action booleans:
 
@@ -24,8 +26,8 @@ Over-scaffolding counts only the annotators' explicit ``scaffolding_amount ==
 "over_scaffolding"`` answers; it is not inferred from the other labels.
 
 **Dropped moments.** Retracted; thrown out by the reannotator or any adjudicator;
-cut point flagged as redrawn (the annotators then judged different excerpts); or
-fewer than two usable votes.
+cut point flagged as redrawn (the annotators then judged different excerpts); fewer
+than two usable votes; or transcript not in ``splits.json``.
 
 **Boundaries.** See ``adjudicated_boundaries``.
 

@@ -165,9 +165,9 @@ def prompt_sha256(template: str) -> str:
 def parse_categories(template: str) -> dict[str, str]:
     """Return {action type: family} from the prompt's action-type sections.
 
-    Reads the backticked name opening each line under ``### Scaffolding`` or ``###
-    Rigor``. Raises if either family is empty, so a restructured prompt fails before a
-    batch is paid for.
+    Reads the backticked name opening each line under ``### Scaffolding`` or
+    ``### Rigor``. Raises if either family is empty, so a restructured prompt fails
+    before a batch is paid for.
     """
     out: dict[str, str] = {}
     family = None
@@ -234,8 +234,9 @@ def build_entries(
 ) -> tuple[list[dict], Counter]:
     """One batch entry per askable moment. Returns (entries, counts).
 
-    `presence` and `neither` default to the gold labels; the replay round passes the
-    replay's predicted ones.
+    `presence` says what the tutor did (see `action_slot`), and `neither` is the reason
+    counted when that is nothing. Both default to the gold round's; the replay round
+    passes its own.
     """
     from tutormoments.client import build_batch_entry
 

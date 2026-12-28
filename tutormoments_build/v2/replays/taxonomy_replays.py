@@ -161,7 +161,10 @@ def build_record(
 
 
 def entries_for(records, template, width):
-    """Batch entries for the replays whose prediction can fill `{action}`."""
+    """Batch entries for the replays to ask. Returns (entries, counts).
+
+    `counts` has the number asked and, by reason, the number not asked.
+    """
     usable = [r for r in records if unusable_reason(r) is None]
     entries, counts = T.build_entries(
         usable, template, width, presence=predicted_presence, neither=PREDICTED_NEITHER

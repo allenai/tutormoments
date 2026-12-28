@@ -41,8 +41,9 @@ run_with_retries = C.run_with_retries
 def scorer_spec(model: str | None = None, config_path=None) -> C.V2Spec:
     """The scorer's settings: `v2_replay.scorer`, or an override `model`.
 
-    An override is looked up as `classify_excerpts --model` does and uses only its own
-    config entry, nothing from the default scorer.
+    An override is looked up in `v2.models`, then `benchmark_models`
+    (`classify_excerpts.model_knobs`). Its thinking parameters come only from that
+    entry, never from the default scorer's.
     """
     from tutormoments.config import load_config
 

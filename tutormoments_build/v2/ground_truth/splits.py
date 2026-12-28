@@ -1,7 +1,7 @@
 """Assign v2-annotated transcripts to the `iterate` / `heldout` splits.
 
 Splits are **append-only**: a rerun assigns only transcripts not yet in the manifest
-and never moves an existing one. ``--dry-run`` prints the current totals.
+and never moves an existing one. ``--dry-run`` prints the totals a run would give.
 
 One run reads every provider's annotations file (``DEFAULT_ANNOTATIONS_FILES``), but
 each provider is balanced on its own, so one never makes up for another's drift.
@@ -11,9 +11,12 @@ How a provider's new transcripts are assigned (deterministic given seed + manife
 1. Collect the ids not yet in the manifest, sorted.
 2. Shuffle with ``random.Random(f"{seed}:{batch}:{provider}")``. (Batches 1-5
    are frozen; their seed string is ``f"{seed}:{batch}"``, with no provider.)
-3. Order heaviest-first, with the shuffle breaking ties, and give each id to the split
-   furthest below its target share. This keeps the ratio on target across batches,
-   which a coin flip per transcript would not.
+3. Give each id in turn to the split furthest below its target share. This keeps the
+   ratio on target across batches, which a coin flip per transcript would not.
+
+Shares are of transcripts by default. With ``--balance-by moments`` they are of moments,
+and step 3 takes the transcripts with the most moments first, in shuffled order within
+ties.
 
 Usage:
     # preview without touching the manifest

@@ -1,4 +1,4 @@
-"""Cut human excerpts to N tutor turns after the cut, to match the length of replays.
+"""End human excerpts N tutor turns after the cut, to match the length of replays.
 
 Replays stop after a fixed number of tutor turns, but human excerpts run to the
 annotated moment's end. This writes a copy of the excerpt files where each moment ends
@@ -54,8 +54,8 @@ def tutor_turn_end(
 ) -> int | None:
     """Index of the last dialogue row of the `max_turns`-th tutor turn after the cut.
 
-    None if the moment ends at or before the end of that turn, so there is nothing to
-    cut. Turns are counted as in `excerpts.count_tutor_turns`.
+    None if no dialogue follows that turn by `end_index`, or the turn is never reached,
+    so there is nothing to cut. Turns are counted as in `excerpts.count_tutor_turns`.
     """
     turns = 0
     prev_role = None
@@ -156,7 +156,11 @@ def truncate(
     max_turns: int,
     past_moment_end: bool = True,
 ) -> dict:
-    """The excerpt record ending after `max_turns` tutor turns after the cut."""
+    """The excerpt record, re-rendered to end `max_turns` tutor turns after the cut.
+
+    `past_moment_end` lets it run past the annotated moment to reach them. Raises if the
+    transcript doesn't reproduce the stored excerpts.
+    """
     check = X.build_record(record, rows, record["conversation_id"])
     if check["excerpts"] != record["excerpts"]:
         raise ValueError(

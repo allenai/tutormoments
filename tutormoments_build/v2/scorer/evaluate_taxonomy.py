@@ -47,6 +47,9 @@ over the split's ground-truth moments (``--ground-truth-dir``). A family is comp
 only where both marked it present; a moment with no such family is left out. Uses the
 newest prompt's labels and gold map.
 
+**Mismatched builds.** Predictions from a different release build than the gold are
+scored with a warning. ``--no-allow-build-mismatch`` refuses them.
+
 Usage::
 
     python -m tutormoments_build.v2.scorer.evaluate_taxonomy
@@ -306,7 +309,7 @@ def gold_by_moment(
 def load_gold(
     annotations_paths=DEFAULT_ANNOTATIONS_FILES, aliases: dict[str, str] = GOLD_ALIASES
 ) -> dict[str, dict]:
-    """Return {moment_id: gold record} for every moment an adjudicator answered."""
+    """``gold_by_moment``, read straight from release annotation files."""
     return gold_by_moment(load_annotations(annotations_paths), aliases)
 
 
@@ -688,8 +691,8 @@ def _metrics_table(groups: dict, reference: str, compared: str) -> list[str]:
 def _per_label_table(groups: dict, vocabulary: list[str], reference: str) -> list[str]:
     """Precision, recall and F1 per label, one section per family.
 
-    ``n`` is the label's count on the ``reference`` side. Labels are in the prompt's
-    order, then any others alphabetically.
+    The first column, headed ``reference``'s value, is the label's count on that side.
+    Labels are in the prompt's order, then any others alphabetically.
     """
     lines: list[str] = []
     for name, m in groups.items():

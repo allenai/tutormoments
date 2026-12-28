@@ -9,8 +9,8 @@ For each tutor arm and tutor prompt, in order:
 Then `scoring` runs once on all of them, with the human reference for both splits at
 the same scorer settings, so everything is scored on the same moments.
 
-This module only chains the scripts, at their default settings. To change a setting,
-run the scripts one by one.
+This module only chains the scripts. Settings it has no option for stay at the scripts'
+defaults; to change one of those, run the scripts one by one.
 
 Rerunning picks up where a run stopped:
 
@@ -134,7 +134,10 @@ def coverage(output: str, source: str) -> str:
 
 
 def run_step(name: str, output: str, source: str, main, argv, args) -> bool:
-    """Run one classification step unless its output is current. True if done."""
+    """Run the classify or taxonomy step unless its output is current.
+
+    Returns True if the step succeeded or wasn't needed.
+    """
     state = coverage(output, source)
     if state == "current":
         print(f"[{name}] {output} is current; skipped")
