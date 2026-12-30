@@ -814,13 +814,26 @@ def run_entries(
 
 
 # Failed requests, and replies that don't parse, are resent at most this many
-# times, each retry a new batch of just those.
+# times, each retry a new batch of just those. Replies that ran out of output
+# tokens are not resent.
 MAX_RETRIES = 3
+
+# How Gemini, Anthropic and OpenAI say a reply ran out of output tokens.
+OUTPUT_LIMIT_REASONS = frozenset({"MAX_TOKENS", "max_tokens", "length"})
 
 
 def failed(result: dict | None) -> bool:
     """Whether a batch result is a failed request (an error, or no result)."""
     return result is None or bool(result.get("error"))
+
+
+def hit_output_limit(result: dict | None) -> bool:
+    """Whether a reply ended because it used up its output tokens.
+
+    Reasoning counts toward the limit, so such a reply may have no text at all.
+    """
+    usage = (result or {}).get("usage") or {}
+    return usage.get("finish_reason") in OUTPUT_LIMIT_REASONS
 
 
 def classification_needs_retry(key: str, result: dict | None) -> bool:
@@ -846,15 +859,25 @@ def run_with_retries(
     """Run one batch, resending requests up to `max_retries` times.
 
     `retry_if(key, result)` picks which to resend: by default, only failed requests.
-    Each retry is a new batch of just those. Returns (results by key, attempts by key),
-    with token usage summed over every attempt.
+    Each retry is a new batch of just those. A reply that hit its output limit is never
+    resent, since each attempt bills the full limit and is likely to hit it again.
+    Returns (results by key, attempts by key), with token usage summed over every attempt
+    and `finish_reason` from the last.
     """
+
+    def unresolved(entry):
+        return retry_if(entry["key"], results.get(entry["key"]))
+
     results = dict(
         run_entries(entries, cfg, batch_id=batch_id, display_name=display_name)
     )
     attempts = {entry["key"]: 1 for entry in entries}
     for retry in range(1, max_retries + 1):
-        todo = [e for e in entries if retry_if(e["key"], results.get(e["key"]))]
+        todo = [
+            e
+            for e in entries
+            if unresolved(e) and not hit_output_limit(results.get(e["key"]))
+        ]
         if not todo:
             break
         logger.warning(
@@ -874,13 +897,24 @@ def run_with_retries(
             usage: dict = {}
             for result in (results.get(key), new):
                 add_usage(usage, (result or {}).get("usage") or {})
+            finish_reason = (new.get("usage") or {}).get("finish_reason")
+            if finish_reason:
+                usage["finish_reason"] = finish_reason
             results[key] = {**new, "usage": usage}
-    still = sum(retry_if(e["key"], results.get(e["key"])) for e in entries)
-    if still:
+    still = [e for e in entries if unresolved(e)]
+    at_limit = sum(hit_output_limit(results.get(e["key"])) for e in still)
+    if at_limit:
+        logger.warning(
+            "%s: %d request(s) hit the output token limit without a usable reply; "
+            "not resent",
+            display_name,
+            at_limit,
+        )
+    if len(still) > at_limit:
         logger.warning(
             "%s: %d request(s) still unresolved after %d retries",
             display_name,
-            still,
+            len(still) - at_limit,
             max_retries,
         )
     return results, attempts

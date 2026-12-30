@@ -634,6 +634,39 @@ def test_unparseable_and_failed_replies_are_retried(monkeypatch):
     assert counts["action_direction_unparsed"] == 0
 
 
+@pytest.mark.parametrize("reason", ["MAX_TOKENS", "max_tokens", "length"])
+def test_replies_at_the_output_limit_are_not_resent(monkeypatch, reason):
+    def reply(text, finish_reason):
+        usage = {"output_tokens": 10, "finish_reason": finish_reason}
+        return {"text": text, "usage": usage}
+
+    # `late` is garbled first and hits the limit only when resent.
+    replies = iter(
+        [
+            {"limit": reply("", reason), "late": reply("nope", "STOP")},
+            {"late": reply("", reason)},
+        ]
+    )
+    sent = []
+
+    def _run(entries, cfg, batch_id=None, display_name=None):
+        sent.append([e["key"] for e in entries])
+        return next(replies)
+
+    monkeypatch.setattr(C, "run_entries", _run)
+    results, attempts = C.run_with_retries(
+        [{"key": "limit"}, {"key": "late"}],
+        CFG,
+        batch_id=None,
+        display_name="round",
+        retry_if=lambda key, result: not result["text"] or result["text"] == "nope",
+    )
+
+    assert sent == [["limit", "late"], ["late"]]
+    assert attempts == {"limit": 1, "late": 2}
+    assert results["late"]["usage"] == {"output_tokens": 20, "finish_reason": reason}
+
+
 def test_classify_counts_unparsed_responses(monkeypatch):
     monkeypatch.setattr(
         C,
