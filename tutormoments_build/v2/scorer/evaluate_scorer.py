@@ -450,8 +450,8 @@ def report(
 
     lines += [
         "",
-        "  positive class = True; moments in the last four columns have no "
-        "prediction and are left out of n, not counted as 'no'",
+        f"  positive class = True; moments in the last {len(NOT_SCORED_COLUMNS)} "
+        "columns have no prediction and are left out of n, not counted as 'no'",
     ]
     lines.append(
         "  the short block slices the moments, not the labels, so it drops "

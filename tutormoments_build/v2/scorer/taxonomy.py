@@ -396,7 +396,7 @@ def build_record(
         "action": action_slot(excerpt_record) if reason is None else None,
         "situation_type": excerpt_record.get("situation_type"),
         "post_cut_rows": excerpt_record.get("post_cut_rows"),
-        # Dialogue turns only; evaluate_taxonomy's short-moment block reads it.
+        # Dialogue rows only.
         "post_cut_dialogue_rows": excerpt_record.get("post_cut_dialogue_rows"),
         "asked": reason is None,
         "skipped": reason,

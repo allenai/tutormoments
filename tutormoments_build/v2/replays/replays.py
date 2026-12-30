@@ -479,7 +479,8 @@ def build_record(
         ),
         # The release build the moment and its transcript came from (release_data).
         "release": release,
-        # The persona the student played (traits.persona_provenance); None at N=1.
+        # The persona the oracle student played (traits.persona_provenance); None for
+        # the other students and at N=1.
         "persona": persona,
         # The consistent student's facets and their source file
         # (student_state_provenance); None for the other students, prompt versions

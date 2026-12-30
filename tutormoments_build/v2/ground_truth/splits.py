@@ -42,11 +42,8 @@ logger = logging.getLogger("tutormoments_build.v2.ground_truth.splits")
 SCHEMA_VERSION = "1.0"
 SPLITS = ("iterate", "heldout")
 
-DEFAULT_ANNOTATIONS = "data/v2_annotations/source/tutoring_provider_a_annotations.jsonl"
-# Read together by this script. DEFAULT_ANNOTATIONS stays provider A only
-# because build_ground_truth imports it.
 DEFAULT_ANNOTATIONS_FILES = (
-    DEFAULT_ANNOTATIONS,
+    "data/v2_annotations/source/tutoring_provider_a_annotations.jsonl",
     "data/v2_annotations/source/tutoring_provider_c_annotations.jsonl",
 )
 ANNOTATIONS_SUFFIX = "_annotations"

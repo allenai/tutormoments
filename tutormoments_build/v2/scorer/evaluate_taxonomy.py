@@ -959,7 +959,8 @@ def main(argv: list[str] | None = None) -> int:
     pass_categories = parse_categories(load_template(pass_version))
     annotations = load_annotations(args.annotations)
     # The release build the gold came from (see release_data); predictions
-    # made from another build are refused below.
+    # made from another build are scored with a warning, or refused with
+    # --no-allow-build-mismatch.
     read = list(args.annotations) + release_data.split_files(
         args.ground_truth_dir, args.splits
     )

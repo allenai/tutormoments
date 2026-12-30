@@ -70,10 +70,8 @@ FULL = None
 FULL_KEY = "full"
 
 # Lead-up widths every excerpt is rendered at. One moment yields one excerpt per
-# width, and a consumer picks the one its prompt calls for. Both v2
-# classification prompts read the full transcript, so ``FULL`` is the width that
-# is actually sent; 20 and 5 are kept so a round can be re-run against a narrow
-# window without rebuilding this file.
+# width, and a consumer picks one (``DEFAULT_CONTEXT_TURNS`` unless told
+# otherwise), so a round can be re-run at another width without rebuilding this file.
 DEFAULT_CONTEXT_WIDTHS = (FULL, 20, 5)
 
 # The excerpt's one marker, and the literal string both v2 prompts name. It is

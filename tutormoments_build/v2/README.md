@@ -1,15 +1,15 @@
 ### Getting the data: the release build
 
-The research scripts read a v2 release build: the benchmark labels (`benchmark/dev.jsonl`, `benchmark/test.jsonl`), transcripts (`transcripts/<provider>.jsonl`) and, for `evaluate_taxonomy`, annotations (`annotations/<provider>.jsonl`). Which build is pinned in `release.json` beside this README. Fetch it from the `tutormoments` root:
+The research scripts read a v2 release build: the benchmark labels (`benchmark/dev.jsonl`, `benchmark/test.jsonl`), transcripts (`transcripts/<provider>.jsonl`) and, for `evaluate_taxonomy`, annotations (`annotations/<provider>.jsonl`). Which build is pinned in `common/release.json`. Fetch it from the `tutormoments` root:
 
 ```
 export TUTORMOMENTS_RELEASE_ROOT=s3://<bucket>
 tutormoments-build release pull
 ```
 
-This puts the build in `temp/release/builds/<build_id>/`. Every file is checked against the build's manifest, and the manifest against the hash in `release.json`. Files a local build already has are hard-linked, not downloaded again. `--prune` deletes other local builds, and `--only benchmark/ transcripts/ annotations/` fetches just what these scripts read.
+This puts the build in `temp/release/builds/<build_id>/`. Every file is checked against the build's manifest, and the manifest against the hash in `common/release.json`. Files a local build already has are hard-linked, not downloaded again. `--prune` deletes other local builds, and `--only benchmark/ transcripts/ annotations/` fetches just what these scripts read.
 
-- **New builds.** Moving to a new build is a PR that changes `release.json`. After pulling that change, the scripts stop with a message to run `release pull` until you've fetched the build.
+- **New builds.** Moving to a new build is a PR that changes `common/release.json`. After pulling that change, the scripts stop with a message to run `release pull` until you've fetched the build.
 - **Trying a build before its PR.** Point `TUTORMOMENTS_V2_RELEASE` at its folder. Outputs record that it wasn't the pinned build.
 - **What every output records.** Excerpts, predictions, taxonomy labels, personas, replays and replay classifications carry a `release` block: the build ID, whether it is the pinned build, and the sha256 of each input read. Replays also record the persona they used (its text's sha256, model and build).
 - **Build checks.** `evaluate_scorer` and `scoring` refuse files made from a build other than the gold's, or naming none; `--allow-build-mismatch` scores them anyway and says so. `evaluate_taxonomy` scores them with a warning by default; `--no-allow-build-mismatch` refuses them. `replays` and `traits` refuse to add records to a file holding another build's (use `--overwrite` or a new file), and replays stop on a persona from another build. Personas naming no build are used with a warning.
@@ -134,11 +134,11 @@ Output, beside the classification file: `<classification stem>__taxonomy-<model>
 
 For unanimous situations: 
 - `scaffold_only`: % of scaffold only situations with scaffolding, no rigor
-- `rigor_only`: % of rigor only situations with with rigor, no scaffolding
+- `rigor_only`: % of rigor only situations with rigor, no scaffolding
 
 For all situations, whether the appropriate move is present: 
 - `rigor_present`: % of moments with rigor_maj + rigor_only situations that have rigor present
-- `scaffold_present`: % of moments with  scaffold_maj + scaffold_only that have scaffolding present
+- `scaffolding_present`: % of moments with scaffold_maj + scaffold_only that have scaffolding present
 
 Other metrics:
 - `no_over_scaffolding`: Avoid over-scaffolding: % of moments without over-scaffolding 
