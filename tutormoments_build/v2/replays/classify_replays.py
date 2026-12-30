@@ -206,6 +206,45 @@ def write_records(path: str, records: list[dict]) -> None:
     os.replace(tmp, path)
 
 
+def resume(
+    records: list[dict], out_path: str, expected: dict, replay_of
+) -> tuple[list[dict], list[dict]]:
+    """Split a `--resume` run into (records kept from `out_path`, inputs still to do).
+
+    Raises if a kept record was made at settings other than `expected`, or no longer
+    matches its input: `replay_of(input)` gives the `generated_at` and release build
+    that the kept record must name.
+    """
+    done = jsonl_runs.load_by_id(out_path)
+    inputs = {r["moment_id"]: r for r in records}
+    for moment_id, record in done.items():
+        for key, value in expected.items():
+            if record.get(key) != value:
+                raise ValueError(
+                    f"{out_path}: {moment_id} has {key} {record.get(key)!r}, but this "
+                    f"run uses {value!r}"
+                )
+        if moment_id not in inputs:
+            raise ValueError(f"{out_path}: {moment_id} is not in this run's input")
+        if replay_of(record) != replay_of(inputs[moment_id]):
+            raise ValueError(
+                f"{out_path}: {moment_id}'s replay changed after it was labelled"
+            )
+    builds = {(r.get("release") or {}).get("build_id") for r in records}
+    if done and len(builds) > 1:
+        raise ValueError(f"the input mixes release builds: {sorted(map(str, builds))}")
+    return list(done.values()), [r for r in records if r["moment_id"] not in done]
+
+
+def replay_identity(record: dict) -> tuple:
+    """When a replay was generated and its release build.
+
+    Reads a replay record, or a record that names its replay under `replay`.
+    """
+    replay = record.get("replay") or record
+    return replay.get("generated_at"), (record.get("release") or {}).get("build_id")
+
+
 # ===========================================================================
 # Running
 # ===========================================================================
@@ -363,7 +402,14 @@ def build_parser() -> argparse.ArgumentParser:
         "--student-state", default=C.DEFAULT_STUDENT_STATE, metavar="FILE"
     )
     parser.add_argument("--limit", type=int, default=None, metavar="N")
-    parser.add_argument("--overwrite", action="store_true")
+    existing = parser.add_mutually_exclusive_group()
+    existing.add_argument("--overwrite", action="store_true")
+    existing.add_argument(
+        "--resume",
+        action="store_true",
+        help="Keep the records already in the output and classify only the other "
+        "replays. --limit then counts only those",
+    )
     parser.add_argument(
         "--action-batch-id",
         default=None,
@@ -394,10 +440,30 @@ def main(argv: list[str] | None = None) -> int:
     if not replays:
         print(f"no replays in {args.replays}", file=sys.stderr)
         return 1
+
+    prompts = C.load_prompt_set(args.prompt_version)
+    cfg = scorer_spec(args.model)
+    width = args.context_turns
+    out_path = classification_path(args.replays, cfg.model, prompts.version, width)
+    kept = []
+    if args.resume:
+        expected = {
+            "model": cfg.model,
+            "thinking": dict(cfg.thinking),
+            "prompt_version": prompts.version,
+            "context_turns": width,
+        }
+        try:
+            kept, replays = resume(replays, out_path, expected, replay_identity)
+        except ValueError as error:
+            print(error, file=sys.stderr)
+            return 1
+        print(f"resume: {len(kept)} kept, {len(replays)} to classify")
+        if not replays:
+            return 0
     if args.limit is not None:
         replays = replays[: args.limit]
 
-    prompts = C.load_prompt_set(args.prompt_version)
     if "{" + C.DESCRIPTIONS_SLOT + "}" in prompts.templates["over_scaffolding"]:
         C.attach_descriptions(
             {"replays": replays}, C.load_student_state(args.student_state)
@@ -419,10 +485,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     # Check everything before either batch is paid for.
-    cfg = scorer_spec(args.model)
     check_fillable(replays, prompts)
-    width = args.context_turns
-    out_path = classification_path(args.replays, cfg.model, prompts.version, width)
     entries, counts = C.build_entries(replays, prompts, ("action_direction",), width)
     knobs = ", ".join(f"{k}: {v}" for k, v in sorted(cfg.thinking.items()))
     print(
@@ -441,8 +504,11 @@ def main(argv: list[str] | None = None) -> int:
     )
     if args.dry_run:
         return 0
-    if os.path.exists(out_path) and not args.overwrite:
-        print(f"{out_path} exists; pass --overwrite to replace it", file=sys.stderr)
+    if os.path.exists(out_path) and not (args.overwrite or args.resume):
+        print(
+            f"{out_path} exists; pass --resume to add to it or --overwrite to replace it",
+            file=sys.stderr,
+        )
         return 1
 
     records, counts = classify(
@@ -454,7 +520,7 @@ def main(argv: list[str] | None = None) -> int:
         over_batch_id=args.over_batch_id,
         width=width,
     )
-    write_records(out_path, records)
+    write_records(out_path, kept + records)
     print(report(records, counts))
     return 0
 

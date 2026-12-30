@@ -335,3 +335,51 @@ def test_a_record_stamps_its_own_time_apart_from_the_replays(batches, monkeypatc
     for record in records:
         assert record["generated_at"] == "2026-02-02T00:00:00"
         assert record["replay"]["generated_at"] == "2026-01-01T00:00:00"
+
+
+def test_resume_classifies_only_new_replays_and_keeps_the_rest(
+    monkeypatch, tmp_path, batches
+):
+    path, _ = _cli(monkeypatch, tmp_path)
+    out = CR.classification_path(path, CR.scorer_spec().model, PROMPTS.version, "20")
+    first = open(out).read().splitlines()
+    open(out, "w").write("".join(line + "\n" for line in first[:2]))
+    batches.clear()
+
+    assert CR.main([path, "--resume", "--limit", "1"]) == 0
+    assert set(batches[0]) == {"action__bad1"}
+    assert CR.main([path, "--resume"]) == 0
+    lines = open(out).read().splitlines()
+    assert lines[:2] == first[:2]
+    assert [json.loads(line)["moment_id"] for line in lines] == [
+        "yes1",
+        "no1",
+        "bad1",
+        "both",
+    ]
+
+    monkeypatch.setattr(C, "run_entries", lambda *a, **k: pytest.fail("no calls"))
+    assert CR.main([path, "--resume"]) == 0
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"thinking": {"effort": "low"}},
+        {"release": {"build_id": "other"}},
+        {"replay": {"generated_at": "earlier"}},
+        {"moment_id": "unknown"},
+    ],
+)
+def test_resume_refuses_records_that_do_not_match_the_run(
+    monkeypatch, tmp_path, batches, change
+):
+    path, _ = _cli(monkeypatch, tmp_path)
+    out = CR.classification_path(path, CR.scorer_spec().model, PROMPTS.version, "20")
+    record = {**json.loads(open(out).readline()), **change}
+    before = json.dumps(record) + "\n"
+    open(out, "w").write(before)
+    monkeypatch.setattr(C, "run_entries", lambda *a, **k: pytest.fail("no calls"))
+
+    assert CR.main([path, "--resume"]) == 1
+    assert open(out).read() == before

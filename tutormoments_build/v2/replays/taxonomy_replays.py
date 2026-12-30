@@ -277,7 +277,14 @@ def build_parser() -> argparse.ArgumentParser:
         help="Excerpt width (default: the width the classification used)",
     )
     parser.add_argument("--limit", type=int, default=None, metavar="N")
-    parser.add_argument("--overwrite", action="store_true")
+    existing = parser.add_mutually_exclusive_group()
+    existing.add_argument("--overwrite", action="store_true")
+    existing.add_argument(
+        "--resume",
+        action="store_true",
+        help="Keep the records already in the output and label only the other "
+        "replays. --limit then counts only those",
+    )
     parser.add_argument("--batch-id", default=None, metavar="ID")
     parser.add_argument(
         "--print",
@@ -297,7 +304,7 @@ def main(argv: list[str] | None = None) -> int:
     if not classified:
         print(f"no records in {args.classified}", file=sys.stderr)
         return 1
-    if args.limit is not None:
+    if args.limit is not None and not args.resume:
         classified = classified[: args.limit]
     replays_path = args.replays or replay_file(classified)
     records = join(classified, jsonl_runs.load_by_id(replays_path))
@@ -330,6 +337,24 @@ def main(argv: list[str] | None = None) -> int:
 
     cfg = C.phase_config(model=args.model)
     out_path = output_path(args.classified, cfg.model, prompt.version)
+    kept = []
+    if args.resume:
+        expected = {
+            "model": cfg.model,
+            "thinking": dict(cfg.thinking),
+            "prompt_sha256": T.prompt_sha256(prompt.template),
+            "context_turns": width,
+        }
+        try:
+            kept, records = R.resume(records, out_path, expected, R.replay_identity)
+        except ValueError as error:
+            print(error, file=sys.stderr)
+            return 1
+        print(f"resume: {len(kept)} kept, {len(records)} to label")
+        if not records:
+            return 0
+        if args.limit is not None:
+            records = records[: args.limit]
     knobs = ", ".join(f"{k}: {v}" for k, v in sorted(cfg.thinking.items()))
     print(
         f"taxonomy on replays: {args.classified}\n"
@@ -341,14 +366,17 @@ def main(argv: list[str] | None = None) -> int:
         _, counts = entries_for(records, prompt.template, width)
         print(report(counts))
         return 0
-    if os.path.exists(out_path) and not args.overwrite:
-        print(f"{out_path} exists; pass --overwrite to replace it", file=sys.stderr)
+    if os.path.exists(out_path) and not (args.overwrite or args.resume):
+        print(
+            f"{out_path} exists; pass --resume to add to it or --overwrite to replace it",
+            file=sys.stderr,
+        )
         return 1
 
     out, counts = classify(
         records, cfg, prompt, args.classified, width=width, batch_id=args.batch_id
     )
-    R.write_records(out_path, out)
+    R.write_records(out_path, kept + out)
     print(report(counts, out))
     return 0
 

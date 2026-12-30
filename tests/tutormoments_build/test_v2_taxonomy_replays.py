@@ -116,3 +116,38 @@ def test_output_path_sits_beside_the_classification():
         TR.output_path("out/r__scorer-x_v9_ctx20.jsonl", "org/m", "2")
         == "out/r__scorer-x_v9_ctx20__taxonomy-org_m_v2.jsonl"
     )
+
+
+def test_resume_labels_only_new_replays_and_keeps_the_rest(monkeypatch, tmp_path):
+    sent = []
+
+    def run_entries(entries, cfg, **kw):
+        sent.append([e["key"] for e in entries])
+        text = '[{"evidence": "3", "category": "answer_or_correction"}]'
+        return {e["key"]: {"text": text} for e in entries}
+
+    monkeypatch.setattr(TR.R.C, "run_entries", run_entries)
+    replays, source = tmp_path / "r.jsonl", tmp_path / "c.jsonl"
+
+    def write(*ids):
+        rows = [classified(i, True, False) for i in ids]
+        for row in rows:
+            row["replay"]["file"] = str(replays)
+        replays.write_text("".join(json.dumps(replay(i)) + "\n" for i in ids))
+        source.write_text("".join(json.dumps(r) + "\n" for r in rows))
+
+    write("a")
+    assert TR.main([str(source)]) == 0
+    (out,) = tmp_path.glob("c__taxonomy-*.jsonl")
+    first = out.read_text()
+
+    write("a", "b")
+    assert TR.main([str(source)]) == 1
+    assert TR.main([str(source), "--resume"]) == 0
+    assert sent == [["taxonomy__a"], ["taxonomy__b"]]
+    assert out.read_text().startswith(first)
+    assert len(out.read_text().splitlines()) == 2
+
+    out.write_text(first.replace(json.loads(first)["prompt_sha256"], "0"))
+    assert TR.main([str(source), "--resume"]) == 1
+    assert len(sent) == 2

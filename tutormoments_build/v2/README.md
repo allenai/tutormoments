@@ -115,7 +115,7 @@ python -m tutormoments_build.v2.replays.classify_replays <replays.jsonl> --conte
 python -m tutormoments_build.v2.replays.classify_replays <replays.jsonl> --model claude-opus-5-5
 ```
 
-Output, beside the replay file: `…_sp<n>__scorer-<scorer model>_v<prompt version>_ctx<width>.jsonl`. `--action-batch-id` / `--over-batch-id` resume interrupted batches.
+Output, beside the replay file: `…_sp<n>__scorer-<scorer model>_v<prompt version>_ctx<width>.jsonl`. `--action-batch-id` / `--over-batch-id` resume interrupted batches. After adding replays to an already classified file, `--resume` classifies only the new ones and keeps the rest.
 
 #### 4. Replay taxonomy
 
@@ -126,7 +126,7 @@ python -m tutormoments_build.v2.replays.taxonomy_replays <classification.jsonl> 
 python -m tutormoments_build.v2.replays.taxonomy_replays <classification.jsonl>
 ```
 
-Output, beside the classification file: `<classification stem>__taxonomy-<model>_v<prompt version>.jsonl`. `--batch-id` resumes an interrupted batch.
+Output, beside the classification file: `<classification stem>__taxonomy-<model>_v<prompt version>.jsonl`. `--batch-id` resumes an interrupted batch, and `--resume` labels only replays not yet in the output.
 
 #### 5. Scoring
 
