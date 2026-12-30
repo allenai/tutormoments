@@ -40,6 +40,7 @@ from tutormoments.logging_setup import logging_args_parent, setup_logging
 from tutormoments_build.v2.common import jsonl_runs
 from tutormoments_build.v2.replays import (
     classify_replays,
+    finetuned_student,
     replay_config,
     replay_prompts,
     replays,
@@ -76,6 +77,11 @@ def plan(
     student = replay_config.role_spec("student")
     tutor_prompts = replay_prompts.load_tutor_prompts(None)
     student_prompts = replay_prompts.load_student_prompts(None)
+    finetuned = (
+        finetuned_student.load_settings()
+        if student_prompt == replay_prompts.FINETUNED
+        else None
+    )
     scorer = classify_replays.scorer_spec()
     scorer_version = C.latest_prompt_version()
     taxonomy_model = C.phase_config().model
@@ -93,6 +99,7 @@ def plan(
                 student_prompts,
                 turns,
                 student_prompt,
+                finetuned,
             )
             replay_file = replays.replay_path(out_dir, settings)
             classification = classify_replays.classification_path(

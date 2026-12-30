@@ -4,6 +4,7 @@ import pytest
 
 from tutormoments_build.v2.replays import (
     classify_replays,
+    finetuned_student,
     replay_pipeline,
     replay_prompts,
     replays,
@@ -38,6 +39,17 @@ def test_plan_names_the_consistent_students_own_files():
         f"/student-gemini-4-carbon_consistent_sp{STUDENT_VERSION}.jsonl"
     )
     assert run.taxonomy.startswith(run.replays[: -len(".jsonl")] + "__scorer-")
+
+
+def test_plan_names_the_finetuned_students_own_files():
+    settings = finetuned_student.load_settings()
+    (run,) = replay_pipeline.plan(
+        ["gemini-4-carbon"], ["plain"], 3, student_prompt="finetuned"
+    )
+    assert run.replays.endswith(
+        f"/student-{finetuned_student.short_name(settings)}"
+        f"_finetuned_sp{settings['prompt_version']}.jsonl"
+    )
 
 
 def test_pipeline_and_replays_share_their_defaults():
