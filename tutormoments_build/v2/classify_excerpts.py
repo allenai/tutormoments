@@ -707,26 +707,10 @@ def build_entries(
 
 
 def _loads_object(text: str) -> dict | None:
-    """Parse model output into a JSON object, or None if it isn't one.
+    """Read the same structured JSON as the judgment parser."""
+    from tutormoments.scoring import load_judgment_json
 
-    Unwraps a single-element list (models occasionally wrap the object), and
-    falls back to the first braced span when the response carries prose or a
-    code fence around the JSON.
-    """
-    if not text:
-        return None
-    try:
-        parsed = json.loads(text)
-    except (json.JSONDecodeError, TypeError):
-        match = re.search(r"\{.*\}", text, re.DOTALL)
-        if not match:
-            return None
-        try:
-            parsed = json.loads(match.group(0))
-        except json.JSONDecodeError:
-            return None
-    if isinstance(parsed, list):
-        parsed = parsed[0] if parsed else None
+    parsed, _ = load_judgment_json(text)
     return parsed if isinstance(parsed, dict) else None
 
 
@@ -778,7 +762,10 @@ def parse_over_scaffolding(text: str) -> tuple[dict, bool]:
 
     ``over_scaffolding`` is None when the response could not be parsed.
     """
-    obj = _loads_object(text)
+    from tutormoments.scoring import fallback_yes_no, load_judgment_json
+
+    parsed, decoded = load_judgment_json(text)
+    obj = parsed if isinstance(parsed, dict) else None
     if obj is not None:
         for key in _OVER_SCAFFOLDING_KEYS:
             value = _YES_NO.get(str(obj.get(key, "")).strip().lower())
@@ -788,14 +775,13 @@ def parse_over_scaffolding(text: str) -> tuple[dict, bool]:
                     "description": _description(obj),
                 }, False
 
-    match = re.search(
-        r'["\']?over[-_ ]?scaffolding["\']?\s*:\s*["\']?(yes|no)', text or "", re.I
-    )
-    if match:
-        return {
-            "over_scaffolding": _YES_NO[match.group(1).lower()],
-            "description": _description(obj),
-        }, False
+    if not decoded:
+        value = fallback_yes_no(text, r"over[-_ ]?scaffolding")
+        if value is not None:
+            return {
+                "over_scaffolding": _YES_NO[value],
+                "description": "",
+            }, False
 
     return {"over_scaffolding": None, "description": _description(obj)}, True
 

@@ -665,46 +665,61 @@ def _format_facet_list(facets: list) -> str:
     return "\n".join(f"- {facet}" for facet in facets)
 
 
+def load_judgment_json(text: str) -> tuple[object, bool]:
+    """Read structured judgments, including JSON wrapped in prose or a fence.
+
+    The boolean distinguishes a decoded value (even null) from unstructured
+    text. Missing or invalid fields in decoded JSON must not be inferred from
+    substrings or from the model's description.
+    """
+    try:
+        parsed = json.loads(text)
+    except (json.JSONDecodeError, TypeError):
+        match = _re.search(r"\{.*\}", text or "", _re.DOTALL)
+        if not match:
+            return None, False
+        try:
+            parsed = json.loads(match.group(0))
+        except json.JSONDecodeError:
+            return None, False
+    if isinstance(parsed, list):
+        parsed = parsed[0] if parsed else None
+    return parsed, True
+
+
+def fallback_yes_no(text: str, field_pattern: str) -> str | None:
+    """Extract an exact yes/no token from an unstructured field response."""
+    pattern = (
+        rf"""(?<![\w-])["']?(?:{field_pattern})["']?\s*:\s*"""
+        r"""(?:"(yes|no)"|'(yes|no)'|(yes|no)(?=$|[\s,;.!?}\]]))"""
+    )
+    match = _re.search(pattern, text or "", _re.IGNORECASE)
+    if match:
+        return next(value.lower() for value in match.groups() if value is not None)
+    return None
+
+
 def _parse_action_label(text: str) -> tuple:
-    """Parse the action label from model output text.
+    """Parse the two independent yes/no judgments into one action label.
 
-    classify_action.md asks for JSON {"scaffolding": "yes"|"no", "rigor":
-    "yes"|"no"} -- two independent per-dimension judgments. Tries json.loads
-    first (a list-wrapped response like [{...}] is unwrapped), then falls back
-    to regex field extraction for responses with extra surrounding text.
-    The resulting (scaffolding, rigor) tuple is mapped to a single action_label
-    via _YES_NO_TO_ACTION_LABEL.
-
-    Returns (label, had_error). Falls back to "unclear" if either dimension
-    is missing or isn't "yes"/"no".
+    The JSON fields are authoritative when a JSON value can be decoded.
+    Only unstructured text uses the field-token fallback. Return
+    ("unclear", True) if either dimension is missing or not yes/no.
     """
 
     def _coerce(val) -> str | None:
         v = str(val).strip().lower()
         return v if v in ("yes", "no") else None
 
-    scaffolding = rigor = None
-    try:
-        parsed = json.loads(text)
-        if isinstance(parsed, list):
-            parsed = parsed[0] if parsed else {}
-        if isinstance(parsed, dict):
-            scaffolding = _coerce(parsed.get("scaffolding"))
-            rigor = _coerce(parsed.get("rigor"))
-    except (json.JSONDecodeError, AttributeError, TypeError, IndexError):
-        pass
-
-    if scaffolding is None or rigor is None:
-        m_scaf = _re.search(
-            r'["\']?scaffolding["\']?\s*:\s*["\']?(yes|no)["\']?', text, _re.IGNORECASE
-        )
-        m_rigor = _re.search(
-            r'["\']?rigor["\']?\s*:\s*["\']?(yes|no)["\']?', text, _re.IGNORECASE
-        )
-        if scaffolding is None and m_scaf:
-            scaffolding = m_scaf.group(1).lower()
-        if rigor is None and m_rigor:
-            rigor = m_rigor.group(1).lower()
+    parsed, decoded = load_judgment_json(text)
+    if decoded:
+        if not isinstance(parsed, dict):
+            return "unclear", True
+        scaffolding = _coerce(parsed.get("scaffolding"))
+        rigor = _coerce(parsed.get("rigor"))
+    else:
+        scaffolding = fallback_yes_no(text, "scaffolding")
+        rigor = fallback_yes_no(text, "rigor")
 
     if scaffolding is not None and rigor is not None:
         return _YES_NO_TO_ACTION_LABEL[(scaffolding, rigor)], False
