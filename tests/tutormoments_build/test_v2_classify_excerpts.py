@@ -1605,3 +1605,42 @@ def test_the_student_state_is_not_read_when_no_prompt_needs_it(tmp_path, monkeyp
         ]
     )
     assert code == 0
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        '{"scaffolding":"yesterday","rigor":"no"}',
+        '{"scaffolding":"not assessed","rigor":"yes"}',
+        '{"scaffolding":"yes, but unsure","rigor":"no"}',
+        '{"rigor":"no","description":"scaffolding: yes"}',
+        '{"scaffolding":"maybe","rigor":"yes","description":"scaffolding: no"}',
+        'Here is the result: {"scaffolding":"none","rigor":"yes"}',
+        "scaffolding: none, rigor: yes",
+        "scaffolding: yesterday, rigor: no",
+    ],
+)
+def test_action_direction_invalid_labels_do_not_become_predictions(answer):
+    fields, had_error = C.parse_action_direction(answer)
+    assert had_error
+    assert fields["scaffolding"] is None
+    assert fields["rigor"] is None
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        '{"over-scaffolding":"yesterday"}',
+        '{"over-scaffolding":"not assessed"}',
+        '{"over-scaffolding":"yes, but unsure"}',
+        '{"description":"over-scaffolding: no"}',
+        '{"over-scaffolding":"maybe","description":"over-scaffolding: yes"}',
+        'Here is the result: {"over-scaffolding":"none"}',
+        "over-scaffolding: none",
+        "over-scaffolding: yesterday",
+    ],
+)
+def test_over_scaffolding_invalid_labels_do_not_become_predictions(answer):
+    fields, had_error = C.parse_over_scaffolding(answer)
+    assert had_error
+    assert fields["over_scaffolding"] is None

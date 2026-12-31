@@ -665,3 +665,36 @@ def test_ground_truth_defaults_to_the_release_build(monkeypatch):
 
     monkeypatch.undo()  # drop the autouse redirect
     assert E.DEFAULT_GROUND_TRUTH_DIR == excerpts.DEFAULT_GROUND_TRUTH_DIR
+
+
+def test_invalid_judge_fields_cannot_create_true_negatives():
+    from tutormoments_build.v2.classify_excerpts import (
+        _pass_result,
+        parse_action_direction,
+        parse_over_scaffolding,
+    )
+
+    bad_action = _pass_result(
+        {"text": '{"scaffolding":"none","rigor":"not assessed"}'},
+        parse_action_direction,
+    )
+    bad_over = _pass_result(
+        {"text": '{"description":"over-scaffolding: no"}'},
+        parse_over_scaffolding,
+    )
+    records = [
+        record(
+            "good", gold=GOLD_YES, scaffolding=True, rigor=True, over=True, asked=True
+        ),
+        {
+            **record("bad", gold=GOLD_NO, asked=True),
+            "action_direction": bad_action,
+            "over_scaffolding": bad_over,
+        },
+    ]
+    for row in E.evaluate(records):
+        scores = row["all"]
+        assert scores["n"] == 1
+        assert scores["tp"] == 1
+        assert scores["tn"] == 0
+        assert scores["not_scored"] == {"unparsed": 1}
